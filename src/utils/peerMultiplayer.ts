@@ -344,7 +344,7 @@ export class PeerDuelManager {
       this.roomState.status = 'FINISHED';
       this.roomState.winnerId = playerId;
       this.roomState.secretCode = [...this.hostSecretCode];
-    } else if (player.currentRow >= 7) {
+    } else if (player.currentRow >= 10) {
       player.failed = true;
       const allFailed = this.roomState.players.every((p) => p.failed || p.solved);
       if (allFailed) {

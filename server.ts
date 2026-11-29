@@ -328,7 +328,7 @@ async function startServer() {
             playerEntry.info.solveTimeMs = elapsed;
             room.status = 'FINISHED';
             room.winnerId = currentPlayerId;
-          } else if (playerEntry.info.currentRow >= 7) {
+          } else if (playerEntry.info.currentRow >= 10) {
             playerEntry.info.failed = true;
             // Check if all players have failed
             let allFailed = true;

@@ -1,5 +1,7 @@
 export type ColorId = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
+export const TOTAL_GUESS_ROWS = 10;
+
 export type FeedbackType = 'EXACT' | 'MISPLACED' | 'NONE';
 
 export type HintMode = 'DIRECT' | 'INDIRECT';

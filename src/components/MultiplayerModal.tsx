@@ -293,7 +293,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   )}
                 </div>
                 <div className="text-xs font-mono-tabular text-slate-300">
-                  Attempt: <strong>{localPlayer?.currentRow || 0}/7</strong>
+                  Attempt: <strong>{localPlayer?.currentRow || 0}/10</strong>
                 </div>
                 {localPlayer?.solveTimeMs && (
                   <div className="text-[11px] font-mono-tabular text-emerald-400 mt-1">
@@ -315,7 +315,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                       )}
                     </div>
                     <div className="text-xs font-mono-tabular text-slate-300">
-                      Attempt: <strong>{opponent.currentRow}/7</strong>
+                      Attempt: <strong>{opponent.currentRow}/10</strong>
                     </div>
                     {opponent.solveTimeMs && (
                       <div className="text-[11px] font-mono-tabular text-emerald-400 mt-1">

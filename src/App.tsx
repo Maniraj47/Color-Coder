@@ -17,13 +17,13 @@ import {
   generateRandomSecretCode,
 } from './utils/gameLogic';
 import { hardwareAudio } from './utils/soundEngine';
+import { PeerDuelManager } from './utils/peerMultiplayer';
 import { StudioThreeBackdrop } from './components/StudioThreeBackdrop';
 import { Console3D } from './components/Console3D';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { SolverDrawer } from './components/SolverDrawer';
 import {
   Palette,
-  Camera,
   Eye,
   Users,
   Lightbulb,
@@ -43,7 +43,7 @@ function createEmptyGuesses(): GuessRow[] {
 }
 
 export default function App() {
-  // Hardware Shell & Studio Camera State
+  // Hardware Shell State
   const [shellTheme, setShellTheme] = useState<ShellThemeId>(() => {
     const saved = localStorage.getItem('sd_shell_theme') as ShellThemeId | null;
     return saved && SHELL_THEMES[saved] ? saved : 'CLASSIC_WHITE';
@@ -51,8 +51,6 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [colorBlindSymbols, setColorBlindSymbols] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
-  const [cameraMode, setCameraMode] = useState<'STUDIO_TILT' | 'FLAT_HANDHELD'>('STUDIO_TILT');
-  const [pointerTilt, setPointerTilt] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
@@ -83,7 +81,7 @@ export default function App() {
   const [isMultiplayerOpen, setIsMultiplayerOpen] = useState<boolean>(false);
   const [isRulesOpen, setIsRulesOpen] = useState<boolean>(false);
 
-  // Live 2-Device Multiplayer State (WebSocket)
+  // Serverless WebRTC P2P 2-Device Multiplayer State (Works on Vercel, GitHub, and Local)
   const [localPlayerId] = useState<string>(() => {
     const existing = sessionStorage.getItem('sd_player_id');
     if (existing) return existing;
@@ -95,11 +93,11 @@ export default function App() {
     return localStorage.getItem('sd_player_name') || 'Decoder 1';
   });
   const [multiplayerRoom, setMultiplayerRoom] = useState<MultiplayerRoomState | null>(null);
-  const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [p2pStatus, setP2pStatus] = useState<'IDLE' | 'CONNECTING' | 'CONNECTED'>('IDLE');
   const [multiplayerError, setMultiplayerError] = useState<string | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
+  const peerManagerRef = useRef<PeerDuelManager | null>(null);
 
-  // Detect mobile viewport for clean front-tilted handheld scaling
+  // Detect mobile viewport for clean handheld scaling
   useEffect(() => {
     const handleResize = () => {
       setIsMobileViewport(window.innerWidth < 640);
@@ -119,6 +117,7 @@ export default function App() {
 
   useEffect(() => {
     localStorage.setItem('sd_player_name', playerName);
+    peerManagerRef.current?.setPlayerName(playerName);
   }, [playerName]);
 
   // Initialize a fresh local game round
@@ -168,146 +167,102 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [gameMode, gameStatus]);
 
-  // Connect to Express WebSocket Multiplayer Engine
+  // Initialize Serverless WebRTC P2P Duel Manager
   useEffect(() => {
-    let reconnectTimer: number | null = null;
-    let isUnmounted = false;
-
-    const connectWs = () => {
-      if (isUnmounted) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
-      const ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        if (isUnmounted) return;
-        setWsConnected(true);
-        setMultiplayerError(null);
-
-        // Auto-join room if URL contains ?room=XXXX
-        const params = new URLSearchParams(window.location.search);
-        const urlRoomCode = params.get('room');
-        if (urlRoomCode && urlRoomCode.trim().length === 4) {
+    const manager = new PeerDuelManager(localPlayerId, playerName, {
+      onRoomUpdated: (room) => {
+        setMultiplayerRoom(room);
+        if (room) {
           setGameMode('MULTIPLAYER_DUEL');
-          setIsMultiplayerOpen(true);
-          ws.send(
-            JSON.stringify({
-              type: 'room:join',
-              roomCode: urlRoomCode.trim().toUpperCase(),
-              playerId: localPlayerId,
-              playerName,
-            })
-          );
-          // Clean URL query param without reloading
-          window.history.replaceState({}, '', window.location.pathname);
+          setHintMode(room.hintMode);
         }
-      };
+      },
+      onRoundStarted: (room) => {
+        setMultiplayerError(null);
+        setMultiplayerRoom(room);
+        setGameMode('MULTIPLAYER_DUEL');
+        setHintMode(room.hintMode);
+        setGuesses(createEmptyGuesses());
+        setActiveRowIndex(0);
+        setActiveSlotIndex(0);
+        setGameStatus('PLAYING');
+        setIsMultiplayerOpen(false);
+        hardwareAudio.playBootChime();
+      },
+      onGuessEvaluated: ({
+        rowIndex,
+        guess,
+        feedback,
+        solved,
+        failed,
+        secretCode: revealed,
+      }) => {
+        setGuesses((prev) => {
+          const next = [...prev];
+          next[rowIndex] = {
+            pegs: guess,
+            feedback,
+            submitted: true,
+          };
+          return next;
+        });
 
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
+        hardwareAudio.playFeedbackReveal(feedback);
 
-          if (data.type === 'room:error') {
-            setMultiplayerError(data.message);
-            return;
-          }
-
-          if (data.type === 'room:joined') {
-            setMultiplayerError(null);
-            setMultiplayerRoom(data.room);
-            setGameMode('MULTIPLAYER_DUEL');
-            setHintMode(data.room.hintMode);
-            return;
-          }
-
-          if (data.type === 'round:started') {
-            setMultiplayerError(null);
-            setMultiplayerRoom(data.room);
-            setGameMode('MULTIPLAYER_DUEL');
-            setHintMode(data.room.hintMode);
-            setGuesses(createEmptyGuesses());
-            setActiveRowIndex(0);
-            setActiveSlotIndex(0);
-            setGameStatus('PLAYING');
-            setIsMultiplayerOpen(false);
-            hardwareAudio.playBootChime();
-            return;
-          }
-
-          if (data.type === 'game:guess_result') {
-            const { rowIndex, guess, feedback, solved, failed, secretCode: revealed } = data;
-            setGuesses((prev) => {
-              const next = [...prev];
-              next[rowIndex] = {
-                pegs: guess,
-                feedback,
-                submitted: true,
-              };
-              return next;
-            });
-
-            hardwareAudio.playFeedbackReveal(feedback);
-
-            if (revealed) {
-              setSecretCode(revealed);
-            }
-
-            if (solved) {
-              setGameStatus('VICTORY');
-              hardwareAudio.playVictoryFanfare();
-              confetti({
-                particleCount: 55,
-                spread: 65,
-                origin: { y: 0.55 },
-              });
-            } else if (failed) {
-              setGameStatus('DEFEAT');
-              hardwareAudio.playDefeatBuzzer();
-            } else {
-              setActiveRowIndex(rowIndex + 1);
-              setActiveSlotIndex(0);
-            }
-            return;
-          }
-
-          if (data.type === 'round:finished') {
-            const room: MultiplayerRoomState = data.room;
-            setMultiplayerRoom(room);
-            if (room.secretCode) {
-              setSecretCode(room.secretCode);
-            }
-            if (room.winnerId === localPlayerId) {
-              setGameStatus('VICTORY');
-            } else {
-              setGameStatus('DEFEAT');
-              hardwareAudio.playDefeatBuzzer();
-            }
-            return;
-          }
-
-          if (data.type === 'room:state') {
-            setMultiplayerRoom(data.room);
-            return;
-          }
-        } catch (err) {
-          console.error('WS parse error:', err);
+        if (revealed) {
+          setSecretCode(revealed);
         }
-      };
 
-      ws.onclose = () => {
-        if (isUnmounted) return;
-        setWsConnected(false);
-        reconnectTimer = window.setTimeout(connectWs, 2500);
-      };
-    };
+        if (solved) {
+          setGameStatus('VICTORY');
+          hardwareAudio.playVictoryFanfare();
+          confetti({
+            particleCount: 55,
+            spread: 65,
+            origin: { y: 0.55 },
+          });
+        } else if (failed) {
+          setGameStatus('DEFEAT');
+          hardwareAudio.playDefeatBuzzer();
+        } else {
+          setActiveRowIndex(rowIndex + 1);
+          setActiveSlotIndex(0);
+        }
+      },
+      onRoundFinished: (room) => {
+        setMultiplayerRoom(room);
+        if (room.secretCode) {
+          setSecretCode(room.secretCode);
+        }
+        if (room.winnerId === localPlayerId) {
+          setGameStatus('VICTORY');
+        } else {
+          setGameStatus('DEFEAT');
+          hardwareAudio.playDefeatBuzzer();
+        }
+      },
+      onError: (msg) => {
+        setMultiplayerError(msg);
+      },
+      onConnectionStatusChange: (status) => {
+        setP2pStatus(status);
+      },
+    });
 
-    connectWs();
+    peerManagerRef.current = manager;
+
+    // Auto-join room if URL contains ?room=XXXX
+    const params = new URLSearchParams(window.location.search);
+    const urlRoomCode = params.get('room');
+    if (urlRoomCode && urlRoomCode.trim().length === 4) {
+      setGameMode('MULTIPLAYER_DUEL');
+      setIsMultiplayerOpen(true);
+      manager.joinRoom(urlRoomCode.trim().toUpperCase());
+      window.history.replaceState({}, '', window.location.pathname);
+    }
 
     return () => {
-      isUnmounted = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      wsRef.current?.close();
+      manager.cleanup();
     };
   }, [localPlayerId]);
 
@@ -399,18 +354,13 @@ export default function App() {
 
     const guessColors = currentRow.pegs as ColorId[];
 
-    // If in 2-Device Multiplayer Duel Mode, send to authoritative WebSocket server
+    // If in 2-Device Multiplayer Duel Mode, send via Serverless WebRTC P2P manager
     if (gameMode === 'MULTIPLAYER_DUEL' && multiplayerRoom) {
       if (multiplayerRoom.status !== 'RACING') {
         setIsMultiplayerOpen(true);
         return;
       }
-      wsRef.current?.send(
-        JSON.stringify({
-          type: 'game:submit_guess',
-          guess: guessColors,
-        })
-      );
+      peerManagerRef.current?.submitGuess(guessColors);
       return;
     }
 
@@ -450,7 +400,6 @@ export default function App() {
   // Keyboard shortcuts (1-7 for colors, ArrowLeft/Right, Backspace, Enter, H for Hint)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Do not intercept typing when inside an input field (e.g. room code / player name)
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
@@ -510,7 +459,6 @@ export default function App() {
   const handleRevealSingleSecretSlot = () => {
     if (gameStatus !== 'PLAYING') return;
     if (gameMode === 'MULTIPLAYER_DUEL') {
-      // In live multiplayer duel, fill from the solver's best candidate instead of cheating server secret
       const candidate = deductionInsight.suggestedGuess;
       const targetSlot = activeSlotIndex;
       handlePressColorButton(candidate[targetSlot]);
@@ -520,7 +468,6 @@ export default function App() {
 
     hardwareAudio.playBootChime();
     const currentRow = guesses[activeRowIndex];
-    // Find first slot that doesn't already match secretCode
     let targetSlot = activeSlotIndex;
     for (let i = 0; i < 4; i++) {
       if (currentRow.pegs[i] !== secretCode[i]) {
@@ -542,43 +489,21 @@ export default function App() {
     setHighlightedHintSlot({ row: activeRowIndex, slot: targetSlot });
   };
 
-  // Multiplayer WebSocket Handlers
+  // Serverless WebRTC P2P Multiplayer Handlers
   const handleCreateMultiplayerRoom = (selectedHint: HintMode) => {
-    setMultiplayerError(null);
-    wsRef.current?.send(
-      JSON.stringify({
-        type: 'room:create',
-        playerId: localPlayerId,
-        playerName,
-        hintMode: selectedHint,
-        allowDuplicates,
-      })
-    );
+    peerManagerRef.current?.createRoom(selectedHint, allowDuplicates);
   };
 
   const handleJoinMultiplayerRoom = (code: string) => {
-    setMultiplayerError(null);
-    wsRef.current?.send(
-      JSON.stringify({
-        type: 'room:join',
-        roomCode: code,
-        playerId: localPlayerId,
-        playerName,
-      })
-    );
+    peerManagerRef.current?.joinRoom(code);
   };
 
   const handleStartNextMultiplayerRound = () => {
-    wsRef.current?.send(
-      JSON.stringify({
-        type: 'room:start_next_round',
-        hintMode,
-      })
-    );
+    peerManagerRef.current?.startNextRound();
   };
 
   const handleLeaveMultiplayerRoom = () => {
-    wsRef.current?.send(JSON.stringify({ type: 'room:leave' }));
+    peerManagerRef.current?.leaveRoom();
     setMultiplayerRoom(null);
     setGameMode('SOLO_CAMPAIGN');
     startLocalGame('SOLO_CAMPAIGN', currentLevel, allowDuplicates);
@@ -634,33 +559,14 @@ export default function App() {
     if (next) hardwareAudio.playSwitchClick(true);
   };
 
-  // Compute responsive 3D Console angles:
-  // On mobile phones, keep a clean, subtle 3.5deg handheld tilt so buttons and screen fill the viewport neatly.
-  // On desktop, use an angled three-quarter studio perspective with smooth mouse parallax.
-  const computedRotateX = useMemo(() => {
-    if (cameraMode === 'FLAT_HANDHELD') return 0;
-    if (isMobileViewport) return 3.5;
-    return 11 + pointerTilt.y * 5;
-  }, [cameraMode, isMobileViewport, pointerTilt.y]);
-
-  const computedRotateY = useMemo(() => {
-    if (cameraMode === 'FLAT_HANDHELD') return 0;
-    if (isMobileViewport) return 0;
-    return -7 + pointerTilt.x * 7;
-  }, [cameraMode, isMobileViewport, pointerTilt.x]);
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isMobileViewport || cameraMode === 'FLAT_HANDHELD') return;
-    const normX = (e.clientX / window.innerWidth - 0.5) * 2;
-    const normY = (e.clientY / window.innerHeight - 0.5) * 2;
-    setPointerTilt({ x: normX, y: -normY });
-  };
+  // Completely static, steady 3D console posture (no cursor jitter or perspective toggle)
+  const staticRotateX = isMobileViewport ? 2 : 7;
+  const staticRotateY = 0;
 
   const activeThemeSpec = SHELL_THEMES[shellTheme];
 
   return (
     <div
-      onPointerMove={handlePointerMove}
       className={`relative w-full h-[100dvh] overflow-hidden flex flex-col justify-between select-none transition-colors duration-300 ${activeThemeSpec.studioBgClass}`}
     >
       {/* Three.js Studio Pedestal & Soft Lighting Environment */}
@@ -681,8 +587,8 @@ export default function App() {
           timeRemaining={timeRemaining}
           soundEnabled={soundEnabled}
           colorBlindSymbols={colorBlindSymbols}
-          rotateX={computedRotateX}
-          rotateY={computedRotateY}
+          rotateX={staticRotateX}
+          rotateY={staticRotateY}
           multiplayerRoom={multiplayerRoom}
           localPlayerId={localPlayerId}
           highlightedHintSlot={highlightedHintSlot}
@@ -707,7 +613,7 @@ export default function App() {
         />
       </main>
 
-      {/* Collapsible Bottom Studio Control Dock (Follows Three.js Non-Occluding Bottom Dock Architecture) */}
+      {/* Collapsible Bottom Studio Control Dock */}
       <footer className="relative z-20 flex flex-col items-center pb-2 sm:pb-3 px-2 pointer-events-none">
         <div className="pointer-events-auto flex flex-col items-center max-w-full">
           {/* Collapse / Expand Toggle Tab */}
@@ -775,24 +681,7 @@ export default function App() {
                 )}
               </div>
 
-              {/* 3. Camera Angle Preset Toggle (3D Tilt vs Flat View) */}
-              <button
-                type="button"
-                onClick={() =>
-                  setCameraMode((prev) =>
-                    prev === 'STUDIO_TILT' ? 'FLAT_HANDHELD' : 'STUDIO_TILT'
-                  )
-                }
-                title="Toggle 3D Perspective Angle vs Flat View"
-                className="h-9 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Camera className="w-3.5 h-3.5 text-sky-400" />
-                <span className="hidden xs:inline">
-                  {cameraMode === 'STUDIO_TILT' ? '3D Angle' : 'Flat View'}
-                </span>
-              </button>
-
-              {/* 4. Color-Blind Symbols Toggle */}
+              {/* 3. Color-Blind Symbols Toggle */}
               <button
                 type="button"
                 onClick={() => setColorBlindSymbols((prev) => !prev)}
@@ -807,7 +696,7 @@ export default function App() {
                 <span className="hidden md:inline">Symbols</span>
               </button>
 
-              {/* 5. Logical Deduction Solver Trigger */}
+              {/* 4. Logical Deduction Solver Trigger */}
               <button
                 type="button"
                 onClick={() => setIsSolverOpen(true)}
@@ -819,7 +708,7 @@ export default function App() {
                 </span>
               </button>
 
-              {/* 6. New Game / Reset & Rules */}
+              {/* 5. New Game / Reset & Rules */}
               <button
                 type="button"
                 onClick={() => startLocalGame(gameMode, currentLevel, allowDuplicates)}
@@ -850,7 +739,7 @@ export default function App() {
         localPlayerId={localPlayerId}
         playerName={playerName}
         onChangePlayerName={setPlayerName}
-        wsConnected={wsConnected}
+        connectionStatus={p2pStatus}
         errorMsg={multiplayerError}
         defaultHintMode={hintMode}
         onCreateRoom={handleCreateMultiplayerRoom}

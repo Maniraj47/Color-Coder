@@ -14,7 +14,7 @@ import {
   Share2,
   ArrowRight,
   LogOut,
-  Wifi,
+  Loader2,
 } from 'lucide-react';
 
 interface MultiplayerModalProps {
@@ -24,7 +24,7 @@ interface MultiplayerModalProps {
   localPlayerId: string;
   playerName: string;
   onChangePlayerName: (name: string) => void;
-  wsConnected: boolean;
+  connectionStatus: 'IDLE' | 'CONNECTING' | 'CONNECTED';
   errorMsg: string | null;
   defaultHintMode: HintMode;
   onCreateRoom: (hintMode: HintMode) => void;
@@ -40,7 +40,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   localPlayerId,
   playerName,
   onChangePlayerName,
-  wsConnected,
+  connectionStatus,
   errorMsg,
   defaultHintMode,
   onCreateRoom,
@@ -74,7 +74,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (joinCodeInput.trim().length < 4) return;
+    if (joinCodeInput.trim().length < 4 || connectionStatus === 'CONNECTING') return;
     onJoinRoom(joinCodeInput.trim().toUpperCase());
   };
 
@@ -95,7 +95,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 2-Device Code Duel
               </h2>
               <p className="text-xs text-slate-400">
-                Connect two phones or laptops and race on the same code
+                Direct P2P Device Link · Works on Phones & Laptops
               </p>
             </div>
           </div>
@@ -108,14 +108,6 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
-
-        {/* Connection status banner */}
-        {!wsConnected && (
-          <div className="mb-4 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
-            <Wifi className="w-4 h-4 shrink-0" />
-            <span>Reconnecting to live duel server...</span>
-          </div>
-        )}
 
         {errorMsg && (
           <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-medium">
@@ -179,11 +171,21 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
               <button
                 type="button"
+                disabled={connectionStatus === 'CONNECTING'}
                 onClick={() => onCreateRoom(selectedHintMode)}
-                className="w-full h-12 rounded-xl bg-orange-500 hover:bg-orange-400 text-white font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
+                className="w-full h-12 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-60 text-white font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
               >
-                <span>Get Room Code</span>
-                <ArrowRight className="w-4 h-4" />
+                {connectionStatus === 'CONNECTING' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Generating Room Code...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Get Room Code</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
               </button>
             </div>
 
@@ -210,10 +212,15 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 />
                 <button
                   type="submit"
-                  disabled={joinCodeInput.trim().length < 4}
-                  className="h-12 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-display font-bold text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  disabled={
+                    joinCodeInput.trim().length < 4 || connectionStatus === 'CONNECTING'
+                  }
+                  className="h-12 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-display font-bold text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5"
                 >
-                  Join Duel
+                  {connectionStatus === 'CONNECTING' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : null}
+                  <span>Join Duel</span>
                 </button>
               </div>
             </form>

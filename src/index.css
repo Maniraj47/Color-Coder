@@ -2,14 +2,16 @@
 
 @layer base {
   :root {
-    --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
-    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-display: 'Silkscreen', 'Press Start 2P', monospace;
+    --font-pixel: 'Press Start 2P', 'Silkscreen', monospace;
+    --font-sans: 'JetBrains Mono', monospace;
     --font-mono: 'JetBrains Mono', monospace;
   }
 
   * {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
+    image-rendering: pixelated;
   }
 
   html,
@@ -30,6 +32,10 @@
   font-family: var(--font-display);
 }
 
+.font-pixel {
+  font-family: var(--font-pixel);
+}
+
 .font-sans {
   font-family: var(--font-sans);
 }
@@ -39,7 +45,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 3D Perspective & Physical Console Layering */
+/* 3D Perspective & Physical Pixel Console Layering */
 .perspective-stage {
   perspective: 1400px;
   transform-style: preserve-3d;
@@ -49,25 +55,36 @@
   transform-style: preserve-3d;
 }
 
-/* Recessed OLED / LED Matrix Screen Glass Well */
+/* Recessed Pixel Matrix Screen Glass Well */
 .screen-recess-well {
   box-shadow:
-    inset 0 6px 14px rgba(0, 0, 0, 0.85),
-    inset 0 2px 4px rgba(0, 0, 0, 0.9),
-    inset 0 -2px 6px rgba(255, 255, 255, 0.06),
-    0 2px 1px rgba(255, 255, 255, 0.25);
+    inset 0 6px 0 rgba(0, 0, 0, 0.75),
+    inset 6px 0 0 rgba(0, 0, 0, 0.55),
+    inset -4px -4px 0 rgba(255, 255, 255, 0.06),
+    0 3px 0 rgba(255, 255, 255, 0.25);
 }
 
-/* Subtle dot-matrix grid overlay inside the screen */
+/* Crisp retro pixel grid overlay inside the screen */
 .led-matrix-pattern {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
   background-size: 6px 6px;
 }
 
-/* Unlit recessed LED socket */
+/* Unlit recessed square pixel socket */
 .led-socket-unlit {
   box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, 0.9),
-    inset 0 -1px 2px rgba(255, 255, 255, 0.07),
-    0 1px 0 rgba(255, 255, 255, 0.04);
+    inset 0 3px 0 rgba(0, 0, 0, 0.85),
+    inset 3px 0 0 rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Stepped pixel-art block border utility */
+.pixel-box-shadow {
+  box-shadow:
+    0 4px 0 #000000,
+    4px 0 0 #000000,
+    -4px 0 0 #000000,
+    0 -4px 0 #000000;
 }

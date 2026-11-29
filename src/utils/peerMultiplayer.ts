@@ -1,14 +1,24 @@
 import Peer, { DataConnection } from 'peerjs';
 import {
   ColorId,
+  DifficultyLevel,
+  DuelWinRule,
   FeedbackType,
   HintMode,
   MultiplayerPlayerInfo,
   MultiplayerRoomState,
+  TOTAL_GUESS_ROWS,
 } from '../types/game';
 import { evaluateGuessRow, generateRandomSecretCode } from './gameLogic';
 
-const PEER_PREFIX = 'super-decoder-3d-v1-';
+const PEER_PREFIX = 'super-decoder-3d-v2-';
+
+export interface CreateRoomSettings {
+  difficulty: DifficultyLevel;
+  hintMode: HintMode;
+  allowDuplicates: boolean;
+  winRule: DuelWinRule;
+}
 
 export interface PeerDuelCallbacks {
   onRoomUpdated: (room: MultiplayerRoomState | null) => void;
@@ -37,9 +47,9 @@ function generateShortCode(): string {
 
 /**
  * Serverless Cross-Device WebRTC P2P Multiplayer Engine.
- * Works out-of-the-box on Vercel, GitHub Pages, Netlify, and local dev with ZERO backend configuration.
- * Player 1 (Host) claims a 4-character Room Code as a Peer ID and acts as the authoritative game referee.
- * Player 2 (Guest) connects directly to that 4-character Room Code from any phone or laptop.
+ * Supports configurable Difficulty, Duplicates, Hint Mode, and Win Rule:
+ * - STEP_COUNT_FAIR: If Player A cracks the code in N steps (e.g. 5 or 6), Player B still gets up to N steps to beat or tie Player A!
+ * - FIRST_TO_FINISH: Real-time speed race where the first person to find the code wins immediately.
  */
 export class PeerDuelManager {
   private peer: Peer | null = null;
@@ -49,7 +59,6 @@ export class PeerDuelManager {
   private localPlayerName: string;
   private callbacks: PeerDuelCallbacks;
 
-  // Authoritative state held by Host (and mirrored to Guest)
   private roomState: MultiplayerRoomState | null = null;
   private hostSecretCode: ColorId[] = [0, 1, 2, 3];
 
@@ -64,7 +73,7 @@ export class PeerDuelManager {
   }
 
   public setPlayerName(name: string) {
-    this.localPlayerName = name.trim() || 'Decoder';
+    this.localPlayerName = name.trim() || 'Player';
     if (this.roomState) {
       const me = this.roomState.players.find((p) => p.id === this.localPlayerId);
       if (me) {
@@ -92,10 +101,7 @@ export class PeerDuelManager {
     this.callbacks.onConnectionStatusChange('IDLE');
   }
 
-  /**
-   * Host creates a 4-character Room Code on the global WebRTC signaling broker.
-   */
-  public createRoom(hintMode: HintMode, allowDuplicates: boolean, attempt = 0) {
+  public createRoom(settings: CreateRoomSettings, attempt = 0) {
     this.cleanup();
     this.isHost = true;
     this.callbacks.onError(null);
@@ -104,13 +110,11 @@ export class PeerDuelManager {
     const code = generateShortCode();
     const peerId = `${PEER_PREFIX}${code}`;
 
-    const peer = new Peer(peerId, {
-      debug: 0,
-    });
+    const peer = new Peer(peerId, { debug: 0 });
     this.peer = peer;
 
     peer.on('open', () => {
-      this.hostSecretCode = generateRandomSecretCode(allowDuplicates);
+      this.hostSecretCode = generateRandomSecretCode(settings.allowDuplicates);
       const hostPlayer: MultiplayerPlayerInfo = {
         id: this.localPlayerId,
         name: this.localPlayerName,
@@ -118,6 +122,7 @@ export class PeerDuelManager {
         currentRow: 0,
         solved: false,
         failed: false,
+        solveSteps: null,
         solveTimeMs: null,
         rowHistory: [],
       };
@@ -126,11 +131,15 @@ export class PeerDuelManager {
         code,
         hostId: this.localPlayerId,
         status: 'WAITING',
-        hintMode,
-        allowDuplicates,
+        difficulty: settings.difficulty,
+        hintMode: settings.hintMode,
+        allowDuplicates: settings.allowDuplicates,
+        winRule: settings.winRule,
         roundNumber: 1,
         startTimeMs: null,
         winnerId: null,
+        firstSolverId: null,
+        targetStepsToBeat: null,
         players: [hostPlayer],
       };
 
@@ -139,7 +148,6 @@ export class PeerDuelManager {
     });
 
     peer.on('connection', (incomingConn) => {
-      // Only allow 1 opponent in a 2-player duel room
       if (this.conn && this.conn.open) {
         incomingConn.on('open', () => {
           incomingConn.send({
@@ -155,22 +163,18 @@ export class PeerDuelManager {
       this.setupHostConnectionHandlers(incomingConn);
     });
 
-    peer.on('error', (err: { type?: string; message?: string }) => {
+    peer.on('error', (err: { type?: string }) => {
       if (err.type === 'unavailable-id' && attempt < 5) {
-        // Code collision, immediately try another 4-character code
-        this.createRoom(hintMode, allowDuplicates, attempt + 1);
+        this.createRoom(settings, attempt + 1);
         return;
       }
       this.callbacks.onConnectionStatusChange('IDLE');
       this.callbacks.onError(
-        'Could not initialize P2P room. Please check your internet connection and try again.'
+        'Could not initialize P2P room. Please check your connection and try again.'
       );
     });
   }
 
-  /**
-   * Player 2 joins an existing 4-character Room Code from another phone or laptop.
-   */
   public joinRoom(rawCode: string) {
     const code = rawCode.trim().toUpperCase();
     if (code.length !== 4) {
@@ -186,11 +190,11 @@ export class PeerDuelManager {
     const peer = new Peer({ debug: 0 });
     this.peer = peer;
 
-    let connectedTimeout = window.setTimeout(() => {
+    const connectedTimeout = window.setTimeout(() => {
       if (!this.roomState) {
         this.callbacks.onConnectionStatusChange('IDLE');
         this.callbacks.onError(
-          `Room "${code}" not found or host device is offline. Verify the 4-character code.`
+          `Room "${code}" not found or host device is offline.`
         );
       }
     }, 9000);
@@ -234,7 +238,7 @@ export class PeerDuelManager {
       this.callbacks.onConnectionStatusChange('IDLE');
       if (err.type === 'peer-unavailable') {
         this.callbacks.onError(
-          `Room "${code}" not found. Make sure Player 1 has created the room first.`
+          `Room "${code}" not found. Make sure Player 1 created the room first.`
         );
       } else {
         this.callbacks.onError(`Unable to connect to room "${code}".`);
@@ -249,7 +253,7 @@ export class PeerDuelManager {
 
       if (data.type === 'guest:hello') {
         const guestId = String(data.playerId || 'guest_2');
-        const guestName = String(data.playerName || 'Decoder 2').slice(0, 16);
+        const guestName = String(data.playerName || 'Player 2').slice(0, 16);
 
         const existingIdx = this.roomState.players.findIndex((p) => p.id === guestId);
         const guestPlayer: MultiplayerPlayerInfo = {
@@ -259,6 +263,7 @@ export class PeerDuelManager {
           currentRow: 0,
           solved: false,
           failed: false,
+          solveSteps: null,
           solveTimeMs: null,
           rowHistory: [],
         };
@@ -269,7 +274,6 @@ export class PeerDuelManager {
           this.roomState.players = [this.roomState.players[0], guestPlayer];
         }
 
-        // Start Round 1 immediately now that both devices are connected
         this.hostStartRound();
         return;
       }
@@ -301,6 +305,8 @@ export class PeerDuelManager {
     this.roomState.status = 'RACING';
     this.roomState.startTimeMs = Date.now();
     this.roomState.winnerId = null;
+    this.roomState.firstSolverId = null;
+    this.roomState.targetStepsToBeat = null;
     this.roomState.secretCode = undefined;
 
     this.roomState.players = this.roomState.players.map((p) => ({
@@ -308,6 +314,7 @@ export class PeerDuelManager {
       currentRow: 0,
       solved: false,
       failed: false,
+      solveSteps: null,
       solveTimeMs: null,
       rowHistory: [],
     }));
@@ -318,6 +325,82 @@ export class PeerDuelManager {
       room: snapshot,
     });
     this.callbacks.onRoundStarted(snapshot);
+  }
+
+  private evaluateRoundCompletion() {
+    if (!this.roomState) return;
+    const players = this.roomState.players;
+    const p1 = players[0];
+    const p2 = players[1];
+
+    if (!p1 || !p2) return;
+
+    if (this.roomState.winRule === 'FIRST_TO_FINISH') {
+      const solver = players.find((p) => p.solved);
+      if (solver) {
+        this.roomState.status = 'FINISHED';
+        this.roomState.winnerId = solver.id;
+        this.roomState.secretCode = [...this.hostSecretCode];
+        return;
+      }
+      if (p1.failed && p2.failed) {
+        this.roomState.status = 'FINISHED';
+        this.roomState.winnerId = 'TIE';
+        this.roomState.secretCode = [...this.hostSecretCode];
+      }
+      return;
+    }
+
+    // STEP_COUNT_FAIR Rule:
+    // If Person A solves in N steps (e.g. 5 or 6 steps), Person B gets a chance to find it in <= N steps!
+    // Check if either player solved it first
+    const solvedPlayers = players.filter((p) => p.solved);
+    if (solvedPlayers.length === 1) {
+      const solver = solvedPlayers[0];
+      const other = players.find((p) => p.id !== solver.id)!;
+      const solverSteps = solver.solveSteps || solver.currentRow;
+
+      this.roomState.firstSolverId = solver.id;
+      this.roomState.targetStepsToBeat = solverSteps;
+
+      // Has the other player already used >= solverSteps attempts without solving, or failed?
+      if (other.failed || other.currentRow >= solverSteps) {
+        other.failed = true;
+        this.roomState.status = 'FINISHED';
+        this.roomState.winnerId = solver.id;
+        this.roomState.secretCode = [...this.hostSecretCode];
+        return;
+      }
+      // Otherwise, the round continues so Person B gets their remaining attempts up to solverSteps!
+      return;
+    }
+
+    if (solvedPlayers.length === 2) {
+      // Both players solved the code! Compare step counts first, then solve time as tie-breaker
+      const s1 = p1.solveSteps || p1.currentRow;
+      const s2 = p2.solveSteps || p2.currentRow;
+      this.roomState.status = 'FINISHED';
+      this.roomState.secretCode = [...this.hostSecretCode];
+
+      if (s1 < s2) {
+        this.roomState.winnerId = p1.id;
+      } else if (s2 < s1) {
+        this.roomState.winnerId = p2.id;
+      } else {
+        // Both solved in the exact same number of steps! Compare time or call tie
+        const t1 = p1.solveTimeMs || Infinity;
+        const t2 = p2.solveTimeMs || Infinity;
+        this.roomState.winnerId = t1 <= t2 ? p1.id : p2.id;
+      }
+      return;
+    }
+
+    // Neither solved yet; check if both exhausted all 10 rows
+    if (p1.failed && p2.failed) {
+      this.roomState.status = 'FINISHED';
+      this.roomState.winnerId = 'TIE';
+      this.roomState.secretCode = [...this.hostSecretCode];
+    }
   }
 
   private hostProcessPlayerGuess(playerId: string, guess: ColorId[]) {
@@ -340,20 +423,22 @@ export class PeerDuelManager {
 
     if (isSolved) {
       player.solved = true;
+      player.solveSteps = player.currentRow;
       player.solveTimeMs = elapsed;
-      this.roomState.status = 'FINISHED';
-      this.roomState.winnerId = playerId;
-      this.roomState.secretCode = [...this.hostSecretCode];
-    } else if (player.currentRow >= 10) {
+    } else if (player.currentRow >= TOTAL_GUESS_ROWS) {
       player.failed = true;
-      const allFailed = this.roomState.players.every((p) => p.failed || p.solved);
-      if (allFailed) {
-        this.roomState.status = 'FINISHED';
-        this.roomState.winnerId = 'TIE';
-        this.roomState.secretCode = [...this.hostSecretCode];
-      }
+    } else if (
+      this.roomState.winRule === 'STEP_COUNT_FAIR' &&
+      this.roomState.targetStepsToBeat !== null &&
+      player.currentRow >= this.roomState.targetStepsToBeat
+    ) {
+      // Player B reached the step limit set by Player A without cracking the code
+      player.failed = true;
     }
 
+    this.evaluateRoundCompletion();
+
+    const currentStatus = this.roomState.status as MultiplayerRoomState['status'];
     const rowIndex = player.currentRow - 1;
     const guessPayload = {
       rowIndex,
@@ -362,7 +447,7 @@ export class PeerDuelManager {
       solved: isSolved,
       failed: player.failed,
       secretCode:
-        this.roomState.status === 'FINISHED' || player.failed
+        currentStatus === 'FINISHED' || player.failed || player.solved
           ? [...this.hostSecretCode]
           : undefined,
     };
@@ -381,7 +466,7 @@ export class PeerDuelManager {
       players: this.roomState.players.map((p) => ({ ...p })),
     };
 
-    if (this.roomState.status === 'FINISHED') {
+    if (currentStatus === 'FINISHED') {
       this.conn?.send({
         type: 'host:round_finished',
         room: roomSnapshot,

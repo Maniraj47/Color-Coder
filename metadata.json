@@ -1,0 +1,6 @@
+{
+  "name": "Super Decoder 3D Console",
+  "description": "A realistic 3D handheld electronic code-breaking console recreation with 600 campaign levels, live 2-device room code multiplayer duels, time attack mode, and a logical deduction solver.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

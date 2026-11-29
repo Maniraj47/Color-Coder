@@ -18,12 +18,18 @@
   body,
   #root {
     width: 100%;
+    max-width: 100vw;
     height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overflow-x: hidden;
     font-family: var(--font-sans);
     user-select: none;
+    touch-action: manipulation;
+  }
+
+  button {
     touch-action: manipulation;
   }
 }
@@ -43,16 +49,6 @@
 .font-mono-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-}
-
-/* 3D Perspective & Physical Pixel Console Layering */
-.perspective-stage {
-  perspective: 1400px;
-  transform-style: preserve-3d;
-}
-
-.preserve-3d {
-  transform-style: preserve-3d;
 }
 
 /* Recessed Pixel Matrix Screen Glass Well */

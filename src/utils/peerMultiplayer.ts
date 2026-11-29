@@ -12,12 +12,21 @@ import {
 import { evaluateGuessRow, generateRandomSecretCode } from './gameLogic';
 
 const PEER_PREFIX = 'super-decoder-3d-v2-';
+const P2P_SESSION_STORAGE_KEY = 'sd_p2p_active_session_v2';
 
 export interface CreateRoomSettings {
   difficulty: DifficultyLevel;
   hintMode: HintMode;
   allowDuplicates: boolean;
   winRule: DuelWinRule;
+}
+
+interface PersistedP2PSession {
+  isHost: boolean;
+  code: string;
+  roomState: MultiplayerRoomState;
+  hostSecretCode: ColorId[];
+  updatedAt: number;
 }
 
 export interface PeerDuelCallbacks {
@@ -46,21 +55,31 @@ function generateShortCode(): string {
 }
 
 /**
- * Serverless Cross-Device WebRTC P2P Multiplayer Engine.
- * Supports configurable Difficulty, Duplicates, Hint Mode, and Win Rule:
- * - STEP_COUNT_FAIR: If Player A cracks the code in N steps (e.g. 5 or 6), Player B still gets up to N steps to beat or tie Player A!
- * - FIRST_TO_FINISH: Real-time speed race where the first person to find the code wins immediately.
+ * Serverless Cross-Device WebRTC P2P Multiplayer Engine with Mobile App-Switch Resilience.
+ * When a player switches from their browser to WhatsApp/Messages to share the 4-character code
+ * and returns, `visibilitychange` & `focus` listeners automatically reclaim the exact same
+ * 4-character Room Code and resync state so the room never dies or fails to join!
  */
 export class PeerDuelManager {
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
   private isHost = false;
+  private activeCode: string | null = null;
+  private intentionalLeave = false;
   private localPlayerId: string;
   private localPlayerName: string;
   private callbacks: PeerDuelCallbacks;
 
   private roomState: MultiplayerRoomState | null = null;
   private hostSecretCode: ColorId[] = [0, 1, 2, 3];
+  private reconnectTimer: number | null = null;
+  private retryCount = 0;
+
+  private handleVisibilityOrFocus = () => {
+    if (document.visibilityState === 'visible') {
+      this.ensureConnectionAlive();
+    }
+  };
 
   constructor(
     localPlayerId: string,
@@ -70,6 +89,92 @@ export class PeerDuelManager {
     this.localPlayerId = localPlayerId;
     this.localPlayerName = localPlayerName;
     this.callbacks = callbacks;
+
+    if (typeof window !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityOrFocus);
+      window.addEventListener('focus', this.handleVisibilityOrFocus);
+      window.addEventListener('online', this.handleVisibilityOrFocus);
+    }
+
+    // Check if there is an active P2P session from within the last 30 minutes (e.g. mobile browser tab reload after WhatsApp switch)
+    this.tryRestoreSessionFromStorage();
+  }
+
+  private saveSessionToStorage() {
+    if (!this.roomState || !this.activeCode || this.intentionalLeave) return;
+    try {
+      const payload: PersistedP2PSession = {
+        isHost: this.isHost,
+        code: this.activeCode,
+        roomState: this.roomState,
+        hostSecretCode: this.hostSecretCode,
+        updatedAt: Date.now(),
+      };
+      sessionStorage.setItem(P2P_SESSION_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private clearSavedSession() {
+    try {
+      sessionStorage.removeItem(P2P_SESSION_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
+  private tryRestoreSessionFromStorage() {
+    try {
+      const raw = sessionStorage.getItem(P2P_SESSION_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as PersistedP2PSession;
+      // Expire after 30 minutes
+      if (!saved || Date.now() - saved.updatedAt > 30 * 60 * 1000) {
+        this.clearSavedSession();
+        return;
+      }
+
+      this.isHost = saved.isHost;
+      this.activeCode = saved.code;
+      this.roomState = saved.roomState;
+      this.hostSecretCode = saved.hostSecretCode;
+      this.intentionalLeave = false;
+
+      this.callbacks.onRoomUpdated({ ...this.roomState });
+
+      if (this.isHost) {
+        this.bindHostPeer(saved.code, true);
+      } else {
+        this.connectGuestToCode(saved.code, true);
+      }
+    } catch {
+      this.clearSavedSession();
+    }
+  }
+
+  /**
+   * Called automatically when the user switches back from WhatsApp / another app to the browser.
+   */
+  public ensureConnectionAlive() {
+    if (this.intentionalLeave || !this.activeCode || !this.roomState) return;
+
+    if (this.isHost) {
+      if (!this.peer || this.peer.destroyed) {
+        this.bindHostPeer(this.activeCode, true);
+      } else if (this.peer.disconnected) {
+        try {
+          this.peer.reconnect();
+        } catch {
+          this.bindHostPeer(this.activeCode, true);
+        }
+      }
+    } else {
+      // Guest check
+      if (!this.peer || this.peer.destroyed || !this.conn || !this.conn.open) {
+        this.connectGuestToCode(this.activeCode, true);
+      }
+    }
   }
 
   public setPlayerName(name: string) {
@@ -78,12 +183,17 @@ export class PeerDuelManager {
       const me = this.roomState.players.find((p) => p.id === this.localPlayerId);
       if (me) {
         me.name = this.localPlayerName;
+        this.saveSessionToStorage();
         this.callbacks.onRoomUpdated({ ...this.roomState });
       }
     }
   }
 
-  public cleanup() {
+  private destroyPeerOnly() {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     try {
       this.conn?.close();
     } catch {
@@ -96,82 +206,157 @@ export class PeerDuelManager {
     }
     this.conn = null;
     this.peer = null;
+  }
+
+  public cleanup() {
+    this.intentionalLeave = true;
+    this.destroyPeerOnly();
     this.roomState = null;
+    this.activeCode = null;
     this.isHost = false;
+    this.clearSavedSession();
     this.callbacks.onConnectionStatusChange('IDLE');
   }
 
+  public destroyListeners() {
+    if (typeof window !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityOrFocus);
+      window.removeEventListener('focus', this.handleVisibilityOrFocus);
+      window.removeEventListener('online', this.handleVisibilityOrFocus);
+    }
+    this.destroyPeerOnly();
+  }
+
   public createRoom(settings: CreateRoomSettings, attempt = 0) {
-    this.cleanup();
+    this.destroyPeerOnly();
+    this.intentionalLeave = false;
     this.isHost = true;
     this.callbacks.onError(null);
     this.callbacks.onConnectionStatusChange('CONNECTING');
 
     const code = generateShortCode();
+    this.activeCode = code;
+    this.hostSecretCode = generateRandomSecretCode(settings.allowDuplicates);
+
+    const hostPlayer: MultiplayerPlayerInfo = {
+      id: this.localPlayerId,
+      name: this.localPlayerName,
+      connected: true,
+      currentRow: 0,
+      solved: false,
+      failed: false,
+      solveSteps: null,
+      solveTimeMs: null,
+      rowHistory: [],
+    };
+
+    this.roomState = {
+      code,
+      hostId: this.localPlayerId,
+      status: 'WAITING',
+      difficulty: settings.difficulty,
+      hintMode: settings.hintMode,
+      allowDuplicates: settings.allowDuplicates,
+      winRule: settings.winRule,
+      roundNumber: 1,
+      startTimeMs: null,
+      winnerId: null,
+      firstSolverId: null,
+      targetStepsToBeat: null,
+      players: [hostPlayer],
+    };
+
+    this.bindHostPeer(code, false, settings, attempt);
+  }
+
+  private bindHostPeer(
+    code: string,
+    isReclaiming: boolean,
+    settings?: CreateRoomSettings,
+    attempt = 0
+  ) {
+    this.destroyPeerOnly();
     const peerId = `${PEER_PREFIX}${code}`;
 
-    const peer = new Peer(peerId, { debug: 0 });
+    const peer = new Peer(peerId, {
+      debug: 0,
+      pingInterval: 5000,
+    });
     this.peer = peer;
 
     peer.on('open', () => {
-      this.hostSecretCode = generateRandomSecretCode(settings.allowDuplicates);
-      const hostPlayer: MultiplayerPlayerInfo = {
-        id: this.localPlayerId,
-        name: this.localPlayerName,
-        connected: true,
-        currentRow: 0,
-        solved: false,
-        failed: false,
-        solveSteps: null,
-        solveTimeMs: null,
-        rowHistory: [],
-      };
-
-      this.roomState = {
-        code,
-        hostId: this.localPlayerId,
-        status: 'WAITING',
-        difficulty: settings.difficulty,
-        hintMode: settings.hintMode,
-        allowDuplicates: settings.allowDuplicates,
-        winRule: settings.winRule,
-        roundNumber: 1,
-        startTimeMs: null,
-        winnerId: null,
-        firstSolverId: null,
-        targetStepsToBeat: null,
-        players: [hostPlayer],
-      };
-
-      this.callbacks.onConnectionStatusChange('CONNECTED');
-      this.callbacks.onRoomUpdated({ ...this.roomState });
+      this.retryCount = 0;
+      if (this.roomState) {
+        const me = this.roomState.players.find((p) => p.id === this.localPlayerId);
+        if (me) me.connected = true;
+        this.saveSessionToStorage();
+        this.callbacks.onConnectionStatusChange('CONNECTED');
+        this.callbacks.onError(null);
+        this.callbacks.onRoomUpdated({ ...this.roomState });
+      }
     });
 
     peer.on('connection', (incomingConn) => {
-      if (this.conn && this.conn.open) {
-        incomingConn.on('open', () => {
-          incomingConn.send({
-            type: 'room:error',
-            message: 'This room already has 2 active players.',
-          });
-          setTimeout(() => incomingConn.close(), 300);
-        });
-        return;
+      // Replace any stale connection or accept guest reconnection smoothly
+      if (this.conn && this.conn.open && this.conn !== incomingConn) {
+        try {
+          this.conn.close();
+        } catch {
+          // ignore
+        }
       }
-
       this.conn = incomingConn;
       this.setupHostConnectionHandlers(incomingConn);
     });
 
+    peer.on('disconnected', () => {
+      if (this.intentionalLeave) return;
+      // Automatically reconnect to signaling server if mobile browser briefly backgrounded
+      try {
+        peer.reconnect();
+      } catch {
+        this.reconnectTimer = window.setTimeout(() => {
+          if (!this.intentionalLeave && this.activeCode) {
+            this.bindHostPeer(this.activeCode, true);
+          }
+        }, 1500);
+      }
+    });
+
     peer.on('error', (err: { type?: string }) => {
-      if (err.type === 'unavailable-id' && attempt < 5) {
-        this.createRoom(settings, attempt + 1);
+      if (this.intentionalLeave) return;
+
+      if (err.type === 'unavailable-id') {
+        if (!isReclaiming && settings && attempt < 5) {
+          // Initial creation collision: pick a new code
+          this.createRoom(settings, attempt + 1);
+          return;
+        }
+        // Reclaiming existing code after switching back from WhatsApp:
+        // The signaling server may take 1-2 seconds to release the old socket. Retry automatically!
+        if (this.retryCount < 6) {
+          this.retryCount += 1;
+          this.reconnectTimer = window.setTimeout(() => {
+            if (!this.intentionalLeave && this.activeCode) {
+              this.bindHostPeer(this.activeCode, true);
+            }
+          }, 1200);
+          return;
+        }
+      }
+
+      // Auto-retry on network/disconnected errors
+      if (this.retryCount < 5 && this.activeCode) {
+        this.retryCount += 1;
+        this.reconnectTimer = window.setTimeout(() => {
+          if (!this.intentionalLeave && this.activeCode) {
+            this.bindHostPeer(this.activeCode, true);
+          }
+        }, 1500);
         return;
       }
+
       this.callbacks.onConnectionStatusChange('IDLE');
-      this.callbacks.onError(
-        'Could not initialize P2P room. Please check your connection and try again.'
-      );
     });
   }
 
@@ -182,22 +367,41 @@ export class PeerDuelManager {
       return;
     }
 
-    this.cleanup();
+    this.intentionalLeave = false;
     this.isHost = false;
+    this.activeCode = code;
+    this.retryCount = 0;
     this.callbacks.onError(null);
     this.callbacks.onConnectionStatusChange('CONNECTING');
 
-    const peer = new Peer({ debug: 0 });
+    this.connectGuestToCode(code, false);
+  }
+
+  private connectGuestToCode(code: string, isSilentReconnect: boolean) {
+    this.destroyPeerOnly();
+
+    const peer = new Peer({
+      debug: 0,
+      pingInterval: 5000,
+    });
     this.peer = peer;
 
     const connectedTimeout = window.setTimeout(() => {
-      if (!this.roomState) {
+      if (this.intentionalLeave) return;
+      if (!this.conn || !this.conn.open) {
+        if (this.retryCount < 4) {
+          this.retryCount += 1;
+          this.connectGuestToCode(code, isSilentReconnect);
+          return;
+        }
         this.callbacks.onConnectionStatusChange('IDLE');
-        this.callbacks.onError(
-          `Room "${code}" not found or host device is offline.`
-        );
+        if (!isSilentReconnect) {
+          this.callbacks.onError(
+            `Waiting for Host of room "${code}". If your friend just shared the code on WhatsApp, ask them to switch back to the game tab!`
+          );
+        }
       }
-    }, 9000);
+    }, 6000);
 
     peer.on('open', () => {
       const targetPeerId = `${PEER_PREFIX}${code}`;
@@ -206,6 +410,8 @@ export class PeerDuelManager {
 
       conn.on('open', () => {
         clearTimeout(connectedTimeout);
+        this.retryCount = 0;
+        this.callbacks.onError(null);
         this.callbacks.onConnectionStatusChange('CONNECTED');
         conn.send({
           type: 'guest:hello',
@@ -219,29 +425,54 @@ export class PeerDuelManager {
       });
 
       conn.on('close', () => {
+        if (this.intentionalLeave) return;
+        // Host may have switched to WhatsApp momentarily; keep room alive and retry silently
         if (this.roomState) {
           const hostP = this.roomState.players.find((p) => p.id !== this.localPlayerId);
           if (hostP) hostP.connected = false;
           this.callbacks.onRoomUpdated({ ...this.roomState });
-          this.callbacks.onError('Host device disconnected from the duel.');
         }
+        this.reconnectTimer = window.setTimeout(() => {
+          if (!this.intentionalLeave && this.activeCode) {
+            this.connectGuestToCode(this.activeCode, true);
+          }
+        }, 2000);
       });
 
       conn.on('error', () => {
         clearTimeout(connectedTimeout);
-        this.callbacks.onError(`Connection error with room "${code}".`);
       });
+    });
+
+    peer.on('disconnected', () => {
+      if (this.intentionalLeave) return;
+      try {
+        peer.reconnect();
+      } catch {
+        // ignore
+      }
     });
 
     peer.on('error', (err: { type?: string }) => {
       clearTimeout(connectedTimeout);
+      if (this.intentionalLeave) return;
+
+      // If host is briefly on WhatsApp, retry automatically up to 5 times before showing a message
+      if (err.type === 'peer-unavailable' && this.retryCount < 5) {
+        this.retryCount += 1;
+        this.reconnectTimer = window.setTimeout(() => {
+          if (!this.intentionalLeave && this.activeCode) {
+            this.connectGuestToCode(this.activeCode, isSilentReconnect);
+          }
+        }, 1600);
+        return;
+      }
+
       this.callbacks.onConnectionStatusChange('IDLE');
-      if (err.type === 'peer-unavailable') {
+      if (!isSilentReconnect) {
         this.callbacks.onError(
-          `Room "${code}" not found. Make sure Player 1 created the room first.`
+          `Could not reach room "${code}" yet. Make sure Player 1 has the game open on their screen, then tap JOIN DUEL again.`
         );
-      } else {
-        this.callbacks.onError(`Unable to connect to room "${code}".`);
       }
     });
   }
@@ -256,6 +487,24 @@ export class PeerDuelManager {
         const guestName = String(data.playerName || 'Player 2').slice(0, 16);
 
         const existingIdx = this.roomState.players.findIndex((p) => p.id === guestId);
+        if (existingIdx >= 0) {
+          // Guest reconnected after switching apps! Restore their exact progress without resetting the round
+          this.roomState.players[existingIdx].connected = true;
+          this.roomState.players[existingIdx].name = guestName;
+          this.saveSessionToStorage();
+
+          const snapshot = {
+            ...this.roomState,
+            players: [...this.roomState.players],
+          };
+          conn.send({
+            type: 'host:room_state',
+            room: snapshot,
+          });
+          this.callbacks.onRoomUpdated(snapshot);
+          return;
+        }
+
         const guestPlayer: MultiplayerPlayerInfo = {
           id: guestId,
           name: guestName,
@@ -268,13 +517,22 @@ export class PeerDuelManager {
           rowHistory: [],
         };
 
-        if (existingIdx >= 0) {
-          this.roomState.players[existingIdx] = guestPlayer;
-        } else {
-          this.roomState.players = [this.roomState.players[0], guestPlayer];
-        }
+        this.roomState.players = [this.roomState.players[0], guestPlayer];
 
-        this.hostStartRound();
+        if (this.roomState.status === 'WAITING') {
+          this.hostStartRound();
+        } else {
+          this.saveSessionToStorage();
+          const snapshot = {
+            ...this.roomState,
+            players: [...this.roomState.players],
+          };
+          conn.send({
+            type: 'host:room_state',
+            room: snapshot,
+          });
+          this.callbacks.onRoomUpdated(snapshot);
+        }
         return;
       }
 
@@ -294,6 +552,7 @@ export class PeerDuelManager {
     conn.on('close', () => {
       if (this.roomState && this.roomState.players.length > 1) {
         this.roomState.players[1].connected = false;
+        this.saveSessionToStorage();
         this.callbacks.onRoomUpdated({ ...this.roomState });
       }
     });
@@ -318,6 +577,8 @@ export class PeerDuelManager {
       solveTimeMs: null,
       rowHistory: [],
     }));
+
+    this.saveSessionToStorage();
 
     const snapshot = { ...this.roomState, players: [...this.roomState.players] };
     this.conn?.send({
@@ -352,8 +613,6 @@ export class PeerDuelManager {
     }
 
     // STEP_COUNT_FAIR Rule:
-    // If Person A solves in N steps (e.g. 5 or 6 steps), Person B gets a chance to find it in <= N steps!
-    // Check if either player solved it first
     const solvedPlayers = players.filter((p) => p.solved);
     if (solvedPlayers.length === 1) {
       const solver = solvedPlayers[0];
@@ -363,7 +622,6 @@ export class PeerDuelManager {
       this.roomState.firstSolverId = solver.id;
       this.roomState.targetStepsToBeat = solverSteps;
 
-      // Has the other player already used >= solverSteps attempts without solving, or failed?
       if (other.failed || other.currentRow >= solverSteps) {
         other.failed = true;
         this.roomState.status = 'FINISHED';
@@ -371,12 +629,10 @@ export class PeerDuelManager {
         this.roomState.secretCode = [...this.hostSecretCode];
         return;
       }
-      // Otherwise, the round continues so Person B gets their remaining attempts up to solverSteps!
       return;
     }
 
     if (solvedPlayers.length === 2) {
-      // Both players solved the code! Compare step counts first, then solve time as tie-breaker
       const s1 = p1.solveSteps || p1.currentRow;
       const s2 = p2.solveSteps || p2.currentRow;
       this.roomState.status = 'FINISHED';
@@ -387,7 +643,6 @@ export class PeerDuelManager {
       } else if (s2 < s1) {
         this.roomState.winnerId = p2.id;
       } else {
-        // Both solved in the exact same number of steps! Compare time or call tie
         const t1 = p1.solveTimeMs || Infinity;
         const t2 = p2.solveTimeMs || Infinity;
         this.roomState.winnerId = t1 <= t2 ? p1.id : p2.id;
@@ -395,7 +650,6 @@ export class PeerDuelManager {
       return;
     }
 
-    // Neither solved yet; check if both exhausted all 10 rows
     if (p1.failed && p2.failed) {
       this.roomState.status = 'FINISHED';
       this.roomState.winnerId = 'TIE';
@@ -432,11 +686,11 @@ export class PeerDuelManager {
       this.roomState.targetStepsToBeat !== null &&
       player.currentRow >= this.roomState.targetStepsToBeat
     ) {
-      // Player B reached the step limit set by Player A without cracking the code
       player.failed = true;
     }
 
     this.evaluateRoundCompletion();
+    this.saveSessionToStorage();
 
     const currentStatus = this.roomState.status as MultiplayerRoomState['status'];
     const rowIndex = player.currentRow - 1;
@@ -493,6 +747,7 @@ export class PeerDuelManager {
     if (data.type === 'host:round_started') {
       const room = data.room as MultiplayerRoomState;
       this.roomState = room;
+      this.saveSessionToStorage();
       this.callbacks.onRoundStarted(room);
       return;
     }
@@ -513,6 +768,7 @@ export class PeerDuelManager {
     if (data.type === 'host:room_state') {
       const room = data.room as MultiplayerRoomState;
       this.roomState = room;
+      this.saveSessionToStorage();
       this.callbacks.onRoomUpdated(room);
       return;
     }
@@ -520,6 +776,7 @@ export class PeerDuelManager {
     if (data.type === 'host:round_finished') {
       const room = data.room as MultiplayerRoomState;
       this.roomState = room;
+      this.saveSessionToStorage();
       this.callbacks.onRoundFinished(room);
       return;
     }
@@ -530,6 +787,7 @@ export class PeerDuelManager {
     if (this.isHost) {
       this.hostProcessPlayerGuess(this.localPlayerId, guess);
     } else {
+      this.ensureConnectionAlive();
       this.conn?.send({
         type: 'guest:submit_guess',
         playerId: this.localPlayerId,
@@ -544,6 +802,7 @@ export class PeerDuelManager {
       this.roomState.roundNumber += 1;
       this.hostStartRound();
     } else {
+      this.ensureConnectionAlive();
       this.conn?.send({
         type: 'guest:request_next_round',
       });

@@ -65,9 +65,6 @@ export default function App() {
     return saved !== null ? saved === 'true' : true;
   });
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
-  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false
-  );
 
   // Core Game Session State
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('MEDIUM');
@@ -98,7 +95,11 @@ export default function App() {
         const raw = localStorage.getItem(SAVED_GAME_STORAGE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw) as SavedGameSnapshot;
-        if (parsed && Array.isArray(parsed.guesses) && parsed.guesses.length === TOTAL_GUESS_ROWS) {
+        if (
+          parsed &&
+          Array.isArray(parsed.guesses) &&
+          parsed.guesses.length === TOTAL_GUESS_ROWS
+        ) {
           return parsed;
         }
         return null;
@@ -113,12 +114,12 @@ export default function App() {
   const [isMultiplayerOpen, setIsMultiplayerOpen] = useState<boolean>(false);
   const [isRulesOpen, setIsRulesOpen] = useState<boolean>(false);
 
-  // Serverless WebRTC P2P 2-Device Multiplayer State
+  // Serverless WebRTC P2P 2-Device Multiplayer State (Persistent ID across mobile reloads)
   const [localPlayerId] = useState<string>(() => {
-    const existing = sessionStorage.getItem('sd_player_id');
+    const existing = localStorage.getItem('sd_player_id');
     if (existing) return existing;
     const created = `p_${Math.random().toString(36).slice(2, 9)}`;
-    sessionStorage.setItem('sd_player_id', created);
+    localStorage.setItem('sd_player_id', created);
     return created;
   });
   const [playerName, setPlayerName] = useState<string>(() => {
@@ -134,15 +135,6 @@ export default function App() {
     hardwareAudio.setEnabled(soundEnabled);
     localStorage.setItem('sd_sound_enabled', String(soundEnabled));
   }, [soundEnabled]);
-
-  // Detect mobile viewport
-  useEffect(() => {
-    const handleResize = () => {
-      setIsMobileViewport(window.innerWidth < 640);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // Persist shell theme & level
   useEffect(() => {
@@ -259,6 +251,10 @@ export default function App() {
     selectedMode: 'SOLO_CAMPAIGN' | 'TIME_ATTACK'
   ) => {
     hardwareAudio.playBootChime();
+    if (multiplayerRoom) {
+      peerManagerRef.current?.leaveRoom();
+      setMultiplayerRoom(null);
+    }
     setGameMode(selectedMode);
     startLocalGame(selectedMode, currentLevel, selectedDifficulty);
     setScreenView('CONSOLE_PLAY');
@@ -267,6 +263,10 @@ export default function App() {
   const handleLoadSavedGameFromMenu = () => {
     if (!savedGameSnapshot) return;
     hardwareAudio.playBootChime();
+    if (multiplayerRoom) {
+      peerManagerRef.current?.leaveRoom();
+      setMultiplayerRoom(null);
+    }
     setDifficulty(savedGameSnapshot.difficulty);
     setGameMode(savedGameSnapshot.gameMode);
     setCurrentLevel(savedGameSnapshot.currentLevel);
@@ -322,6 +322,7 @@ export default function App() {
           setDifficulty(room.difficulty);
           setHintMode(room.hintMode);
           setAllowDuplicates(room.allowDuplicates);
+          setScreenView('CONSOLE_PLAY');
           setIsSolverOpen(false);
         }
       },
@@ -415,7 +416,7 @@ export default function App() {
     }
 
     return () => {
-      manager.cleanup();
+      manager.destroyListeners();
     };
   }, [localPlayerId]);
 
@@ -666,6 +667,11 @@ export default function App() {
     startLocalGame('SOLO_CAMPAIGN', currentLevel, difficulty);
   };
 
+  const handleReconnectMultiplayerRoom = () => {
+    hardwareAudio.playSwitchClick(true);
+    peerManagerRef.current?.ensureConnectionAlive();
+  };
+
   const handleRestartOrNext = () => {
     hardwareAudio.playBootChime();
     if (gameMode === 'MULTIPLAYER_DUEL') {
@@ -737,10 +743,6 @@ export default function App() {
     });
   };
 
-  // Completely static, steady 3D console posture
-  const staticRotateX = isMobileViewport ? 2 : 5;
-  const staticRotateY = 0;
-
   const activeThemeSpec = SHELL_THEMES[shellTheme];
   const isMultiplayerMode = gameMode === 'MULTIPLAYER_DUEL';
 
@@ -783,8 +785,6 @@ export default function App() {
               gameStatus={gameStatus}
               timeRemaining={timeRemaining}
               soundEnabled={soundEnabled}
-              rotateX={staticRotateX}
-              rotateY={staticRotateY}
               multiplayerRoom={multiplayerRoom}
               localPlayerId={localPlayerId}
               highlightedHintSlot={highlightedHintSlot}
@@ -817,8 +817,8 @@ export default function App() {
             />
           </main>
 
-          {/* Collapsible Bottom Studio Control Dock (Pixel Block Styled, No Symbols Toggle) */}
-          <footer className="relative z-20 flex flex-col items-center pb-1.5 sm:pb-2 px-2 pointer-events-none">
+          {/* Collapsible Bottom Studio Control Dock */}
+          <footer className="relative z-20 flex flex-col items-center pb-1 sm:pb-2 px-1.5 pointer-events-none">
             <div className="pointer-events-auto flex flex-col items-center max-w-full">
               {/* Collapse / Expand Toggle Tab */}
               <button
@@ -843,7 +843,7 @@ export default function App() {
               </button>
 
               {!dockCollapsed && (
-                <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-none bg-slate-900 text-slate-100 border-2 border-black shadow-[0_6px_0_#000000] overflow-x-auto max-w-[96vw]">
+                <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-2 px-2 py-1.5 rounded-none bg-slate-900 text-slate-100 border-2 border-black shadow-[0_6px_0_#000000] max-w-[96vw]">
                   {/* 0. Start Menu Screen Button */}
                   <button
                     type="button"
@@ -851,7 +851,7 @@ export default function App() {
                       hardwareAudio.playSwitchClick(true);
                       setScreenView('TITLE_MENU');
                     }}
-                    className="h-8 sm:h-9 px-2.5 rounded-none border-2 border-black bg-slate-800 hover:bg-slate-700 text-xs font-display font-bold text-amber-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                    className="h-8 px-2 rounded-none border-2 border-black bg-slate-800 hover:bg-slate-700 text-[11px] font-display font-bold text-amber-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Home className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">START MENU</span>
@@ -866,7 +866,7 @@ export default function App() {
                       setIsSolverOpen(false);
                       setIsMultiplayerOpen(true);
                     }}
-                    className={`h-8 sm:h-9 px-3 rounded-none border-2 border-black text-xs font-display font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`h-8 px-2.5 rounded-none border-2 border-black text-[11px] font-display font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
                       multiplayerRoom
                         ? 'bg-orange-500 text-white'
                         : 'bg-slate-800 hover:bg-slate-700 text-orange-400'
@@ -880,7 +880,7 @@ export default function App() {
 
                   {/* 2. Shell Finish Switcher (Retro Grey / Arcade Black / 8-Bit Teal) */}
                   <div className="flex items-center bg-slate-950 p-0.5 rounded-none border-2 border-black shrink-0">
-                    <Palette className="w-3.5 h-3.5 text-slate-400 mx-1.5 hidden sm:inline" />
+                    <Palette className="w-3.5 h-3.5 text-slate-400 mx-1 hidden sm:inline" />
                     {(['CLASSIC_WHITE', 'MATTE_BLACK', 'RETRO_TEAL'] as ShellThemeId[]).map(
                       (tId) => (
                         <button
@@ -890,7 +890,7 @@ export default function App() {
                             hardwareAudio.playSwitchClick(true);
                             setShellTheme(tId);
                           }}
-                          className={`px-2 py-1 rounded-none text-[10px] font-display font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                          className={`px-1.5 py-0.5 rounded-none text-[10px] font-display font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                             shellTheme === tId
                               ? 'bg-amber-400 text-slate-950'
                               : 'text-slate-400 hover:text-slate-200'
@@ -911,7 +911,7 @@ export default function App() {
                     type="button"
                     onClick={handleToggleSound}
                     title={soundEnabled ? 'Mute Audio' : 'Unmute Audio'}
-                    className={`h-8 sm:h-9 px-2.5 rounded-none border-2 border-black text-xs font-display font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`h-8 px-2 rounded-none border-2 border-black text-[11px] font-display font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
                       soundEnabled
                         ? 'bg-slate-800 hover:bg-slate-700 text-emerald-400'
                         : 'bg-red-600 text-white'
@@ -944,7 +944,7 @@ export default function App() {
                         ? 'Hints and Solver are locked for both players during 2P Mode'
                         : 'Open Logical Deduction Solver'
                     }
-                    className={`h-8 sm:h-9 px-2.5 rounded-none border-2 border-black text-xs font-display font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    className={`h-8 px-2 rounded-none border-2 border-black text-[11px] font-display font-bold flex items-center gap-1 whitespace-nowrap shrink-0 ${
                       isMultiplayerMode
                         ? 'bg-slate-800/50 text-slate-500 cursor-not-allowed'
                         : 'bg-slate-800 hover:bg-slate-700 text-amber-300 cursor-pointer'
@@ -970,7 +970,7 @@ export default function App() {
                     type="button"
                     onClick={handleRestartOrNext}
                     title="Reset current board"
-                    className="h-8 sm:h-9 px-2.5 rounded-none border-2 border-black bg-slate-800 hover:bg-slate-700 text-xs font-display font-bold text-slate-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                    className="h-8 px-2 rounded-none border-2 border-black bg-slate-800 hover:bg-slate-700 text-[11px] font-display font-bold text-slate-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                   </button>
@@ -982,7 +982,7 @@ export default function App() {
                       setIsRulesOpen(true);
                     }}
                     title="How to Play & Console Controls"
-                    className="h-8 sm:h-9 px-2.5 rounded-none border-2 border-black bg-slate-800 hover:bg-slate-700 text-xs font-display font-bold text-slate-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                    className="h-8 px-2 rounded-none border-2 border-black bg-slate-800 hover:bg-slate-700 text-[11px] font-display font-bold text-slate-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <HelpCircle className="w-3.5 h-3.5" />
                   </button>
@@ -1008,6 +1008,7 @@ export default function App() {
         onJoinRoom={handleJoinMultiplayerRoom}
         onStartNextRound={handleStartNextMultiplayerRound}
         onLeaveRoom={handleLeaveMultiplayerRoom}
+        onReconnectRoom={handleReconnectMultiplayerRoom}
       />
 
       {/* Step-by-Step Logical Solver Assistant Drawer (Only available outside 2P mode) */}
@@ -1022,8 +1023,8 @@ export default function App() {
 
       {/* Quick Console Manual & Controls Modal */}
       {isRulesOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/80 p-0 sm:p-4">
-          <div className="w-full max-w-md rounded-none bg-slate-900 border-4 border-slate-700 text-slate-100 p-5 sm:p-6 shadow-[0_12px_0_#000000] max-h-[88dvh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 sm:p-4">
+          <div className="w-full max-w-md rounded-none bg-slate-900 border-4 border-slate-700 text-slate-100 p-4 sm:p-6 shadow-[0_10px_0_#000000] max-h-[88dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 mb-4 border-b-2 border-slate-800">
               <h2 className="font-display text-sm sm:text-base font-bold text-amber-300 uppercase">
                 SUPER DECODER 8-BIT MANUAL
@@ -1031,7 +1032,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsRulesOpen(false)}
-                className="h-9 w-9 rounded-none bg-slate-800 hover:bg-slate-700 border-2 border-black flex items-center justify-center text-slate-300 cursor-pointer"
+                className="h-8 w-8 rounded-none bg-slate-800 hover:bg-slate-700 border-2 border-black flex items-center justify-center text-slate-300 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

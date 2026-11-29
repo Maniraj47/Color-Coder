@@ -42,8 +42,6 @@ interface Console3DProps {
   gameStatus: 'PLAYING' | 'VICTORY' | 'DEFEAT';
   timeRemaining: number;
   soundEnabled: boolean;
-  rotateX: number;
-  rotateY: number;
   multiplayerRoom: MultiplayerRoomState | null;
   localPlayerId: string;
   highlightedHintSlot: { row: number; slot: number } | null;
@@ -76,8 +74,6 @@ export const Console3D: React.FC<Console3DProps> = ({
   gameStatus,
   timeRemaining,
   soundEnabled,
-  rotateX,
-  rotateY,
   multiplayerRoom,
   localPlayerId,
   highlightedHintSlot,
@@ -153,7 +149,7 @@ export const Console3D: React.FC<Console3DProps> = ({
       return (
         <div
           key={idx}
-          className="h-3 w-3 sm:h-3.5 sm:w-3.5 rounded-none bg-slate-900 border border-slate-800 led-socket-unlit"
+          className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 rounded-none bg-slate-900 border border-slate-800 led-socket-unlit"
         />
       );
     }
@@ -167,7 +163,7 @@ export const Console3D: React.FC<Console3DProps> = ({
             background: '#22C55E',
             boxShadow: '0 0 8px rgba(34, 197, 94, 0.9), inset 2px 2px 0 #86EFAC',
           }}
-          className="h-3 w-3 sm:h-3.5 sm:w-3.5 rounded-none border border-black"
+          className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 rounded-none border border-black"
         />
       );
     }
@@ -181,7 +177,7 @@ export const Console3D: React.FC<Console3DProps> = ({
             background: '#F8FAFC',
             boxShadow: '0 0 6px rgba(248, 250, 252, 0.8), inset 2px 2px 0 #FFFFFF',
           }}
-          className="h-3 w-3 sm:h-3.5 sm:w-3.5 rounded-none border border-black"
+          className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 rounded-none border border-black"
         />
       );
     }
@@ -190,52 +186,51 @@ export const Console3D: React.FC<Console3DProps> = ({
       <div
         key={idx}
         title="No Match"
-        className="h-3 w-3 sm:h-3.5 sm:w-3.5 rounded-none bg-slate-950 border border-slate-800 opacity-60"
+        className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 rounded-none bg-slate-950 border border-slate-800 opacity-60"
       />
     );
   };
 
   return (
-    <div className="perspective-stage flex items-center justify-center w-full h-full px-1.5 py-1 sm:p-2">
-      {/* Main 3D Pixelated Block Handheld Console Chassis (Moderately Larger & Sharp Square Aesthetic) */}
+    <div className="flex items-center justify-center w-full h-full px-1.5 py-1 sm:p-2 overflow-hidden">
+      {/* Main 3D Pixelated Block Handheld Console Chassis — Zero CSS rotateX/preserve-3d for 100% reliable Android touch hitboxes */}
       <div
         style={{
-          transform: `rotateX(${rotateX}deg) rotateY(${rotateY}deg)`,
           background: theme.bodyGradient,
           borderColor: theme.bodyBorder,
           boxShadow: `
-            0 12px 0 ${theme.chassisSideColor},
-            0 16px 0 #000000,
-            0 28px 50px rgba(0, 0, 0, 0.6),
+            0 10px 0 ${theme.chassisSideColor},
+            0 14px 0 #000000,
+            0 24px 40px rgba(0, 0, 0, 0.6),
             inset 0 4px 0 rgba(255, 255, 255, 0.65),
             inset 0 -4px 0 rgba(0, 0, 0, 0.25)
           `,
         }}
-        className="preserve-3d relative w-full max-w-[440px] sm:max-w-[488px] rounded-md border-4 px-3 pt-2.5 pb-3 sm:px-4 sm:pt-3 sm:pb-4 flex flex-col justify-between max-h-[calc(100dvh-46px)] sm:max-h-[calc(100dvh-56px)]"
+        className="relative z-20 w-full max-w-[440px] sm:max-w-[488px] rounded-md border-4 px-2.5 pt-2 pb-2.5 sm:px-4 sm:pt-3 sm:pb-4 flex flex-col justify-between max-h-[calc(100dvh-46px)] sm:max-h-[calc(100dvh-56px)] overflow-hidden"
       >
         {/* Pixelated Square Corner Rivets */}
-        <div className="pointer-events-none absolute top-2 left-2.5 h-2 w-2 bg-black/25" />
-        <div className="pointer-events-none absolute top-2 right-2.5 h-2 w-2 bg-black/25" />
-        <div className="pointer-events-none absolute bottom-2.5 left-2.5 h-2 w-2 bg-black/25" />
-        <div className="pointer-events-none absolute bottom-2.5 right-2.5 h-2 w-2 bg-black/25" />
+        <div className="pointer-events-none absolute top-1.5 left-2 h-2 w-2 bg-black/25" />
+        <div className="pointer-events-none absolute top-1.5 right-2 h-2 w-2 bg-black/25" />
+        <div className="pointer-events-none absolute bottom-2 left-2 h-2 w-2 bg-black/25" />
+        <div className="pointer-events-none absolute bottom-2 right-2 h-2 w-2 bg-black/25" />
 
         {/* TOP HARDWARE HEADER: Menu, Mode Selector, Difficulty & Audio */}
-        <div className="relative z-20 flex items-center justify-between gap-1.5 mb-1.5">
+        <div className="relative z-20 flex items-center justify-between gap-1 mb-1.5">
           {/* Left: Start Menu & Mode Selector */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 min-w-0">
             <button
               type="button"
               onClick={() => triggerControlPress('HOME_MENU', onOpenTitleMenu)}
               title="Open Start / Load / Difficulty Menu"
               style={{
                 background: theme.secondaryButtonGradient,
-                boxShadow: `0 3px 0 #000000`,
+                boxShadow: '0 3px 0 #000000',
                 color: theme.secondaryButtonText,
               }}
-              className="h-7 px-2 rounded-none border-2 border-black font-display text-[10px] font-bold flex items-center gap-1 cursor-pointer active:translate-y-0.5 whitespace-nowrap shrink-0"
+              className="h-7 px-1.5 sm:px-2 rounded-none border-2 border-black font-display text-[10px] font-bold flex items-center gap-1 cursor-pointer active:translate-y-0.5 whitespace-nowrap shrink-0"
             >
               <Home className="w-3 h-3" />
-              <span>MENU</span>
+              <span className="hidden xs:inline">MENU</span>
             </button>
 
             <div className="flex items-center bg-black/20 p-0.5 rounded-none border-2 border-black/30">
@@ -244,7 +239,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                 onClick={() =>
                   triggerControlPress('MODE_SOLO', () => onChangeGameMode('SOLO_CAMPAIGN'))
                 }
-                className={`px-2 py-0.5 rounded-none text-[10px] sm:text-[11px] font-display font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-none text-[10px] font-display font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   gameMode === 'SOLO_CAMPAIGN' || gameMode === 'QUICK_PLAY'
                     ? 'bg-slate-900 text-amber-300'
                     : 'opacity-75 hover:opacity-100'
@@ -263,7 +258,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                 onClick={() =>
                   triggerControlPress('MODE_TIMER', () => onChangeGameMode('TIME_ATTACK'))
                 }
-                className={`px-2 py-0.5 rounded-none text-[10px] sm:text-[11px] font-display font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-none text-[10px] font-display font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   gameMode === 'TIME_ATTACK'
                     ? 'bg-amber-400 text-slate-950'
                     : 'opacity-75 hover:opacity-100'
@@ -277,7 +272,7 @@ export const Console3D: React.FC<Console3DProps> = ({
               <button
                 type="button"
                 onClick={() => triggerControlPress('MODE_2P', onOpenMultiplayer)}
-                className={`flex items-center gap-1 px-2 py-0.5 rounded-none text-[10px] sm:text-[11px] font-display font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`flex items-center gap-0.5 px-1.5 sm:px-2 py-0.5 rounded-none text-[10px] font-display font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   gameMode === 'MULTIPLAYER_DUEL'
                     ? 'bg-orange-500 text-white'
                     : 'opacity-80 hover:opacity-100'
@@ -293,7 +288,7 @@ export const Console3D: React.FC<Console3DProps> = ({
           </div>
 
           {/* Right Side: Difficulty Button, LED Mode Rocker & Volume Mute Switch */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               disabled={isMultiplayerMode && multiplayerRoom !== null}
@@ -309,7 +304,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                 boxShadow: '0 3px 0 #000000',
                 color: difficulty === 'HARD' ? '#FFFFFF' : '#0F172A',
               }}
-              className={`h-7 px-2 rounded-none border-2 border-black text-[10px] font-display font-bold transition-all whitespace-nowrap shrink-0 ${
+              className={`h-7 px-1.5 sm:px-2 rounded-none border-2 border-black text-[10px] font-display font-bold transition-all whitespace-nowrap shrink-0 ${
                 isMultiplayerMode && multiplayerRoom
                   ? 'opacity-65 cursor-not-allowed'
                   : 'cursor-pointer active:translate-y-0.5'
@@ -334,7 +329,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                 boxShadow: '0 3px 0 #000000',
                 color: theme.secondaryButtonText,
               }}
-              className={`h-7 px-2 rounded-none border-2 border-black text-[10px] font-display font-bold transition-all whitespace-nowrap shrink-0 ${
+              className={`h-7 px-1.5 sm:px-2 rounded-none border-2 border-black text-[10px] font-display font-bold transition-all whitespace-nowrap shrink-0 ${
                 isMultiplayerMode && multiplayerRoom
                   ? 'opacity-60 cursor-not-allowed'
                   : 'cursor-pointer active:translate-y-0.5'
@@ -353,7 +348,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                 boxShadow: '0 3px 0 #000000',
                 color: '#FFFFFF',
               }}
-              className="h-7 px-2 rounded-none border-2 border-black flex items-center gap-1 transition-all cursor-pointer active:translate-y-0.5"
+              className="h-7 px-1.5 sm:px-2 rounded-none border-2 border-black flex items-center gap-1 transition-all cursor-pointer active:translate-y-0.5"
             >
               {soundEnabled ? (
                 <Volume2 className="w-3.5 h-3.5" />
@@ -370,19 +365,19 @@ export const Console3D: React.FC<Console3DProps> = ({
             background: theme.bezelBg,
             borderColor: theme.bezelBorder,
           }}
-          className="screen-recess-well led-matrix-pattern relative rounded-none border-4 px-2.5 py-2 sm:px-3.5 sm:py-2.5 flex flex-col justify-between overflow-hidden"
+          className="screen-recess-well led-matrix-pattern relative rounded-none border-4 px-2 py-1.5 sm:px-3.5 sm:py-2.5 flex flex-col justify-between overflow-hidden"
         >
           {/* Top Telemetry Bar + 4 Square Secret-Code Vault Blocks */}
-          <div className="flex items-center justify-between gap-2 pb-1.5 mb-1 border-b-2 border-slate-800">
+          <div className="flex items-center justify-between gap-1.5 pb-1 mb-1 border-b-2 border-slate-800">
             {/* Left: Digital Level / Room / Timer Readout */}
-            <div className="flex items-center gap-1.5 bg-slate-950 border-2 border-slate-800 px-2.5 py-1">
+            <div className="flex items-center gap-1 bg-slate-950 border-2 border-slate-800 px-2 py-0.5 sm:px-2.5 sm:py-1">
               {isMultiplayerMode && multiplayerRoom ? (
                 <button
                   type="button"
                   onClick={onOpenMultiplayer}
                   className="flex flex-col text-left cursor-pointer"
                 >
-                  <span className="text-[9px] font-display text-orange-400 uppercase">
+                  <span className="text-[8px] sm:text-[9px] font-display text-orange-400 uppercase">
                     ROOM CODE
                   </span>
                   <span className="text-xs sm:text-sm font-mono-tabular font-extrabold text-amber-300 tracking-widest">
@@ -391,7 +386,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                 </button>
               ) : gameMode === 'TIME_ATTACK' ? (
                 <div className="flex items-center gap-1.5">
-                  <Timer className="w-4 h-4 text-amber-400" />
+                  <Timer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
                   <div className="flex flex-col">
                     <span className="text-[8px] font-display text-slate-400 uppercase">
                       TIMER
@@ -406,16 +401,16 @@ export const Console3D: React.FC<Console3DProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => onChangeLevel(-1)}
                     aria-label="Previous Level"
                     className="p-0.5 text-slate-400 hover:text-white transition-colors cursor-pointer"
                   >
-                    <ChevronLeft className="w-4 h-4" />
+                    <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </button>
-                  <div className="flex flex-col items-center min-w-[56px]">
+                  <div className="flex flex-col items-center min-w-[50px] sm:min-w-[56px]">
                     <span className="text-[8px] font-display text-slate-400 uppercase">
                       LVL / 600
                     </span>
@@ -429,15 +424,15 @@ export const Console3D: React.FC<Console3DProps> = ({
                     aria-label="Next Level"
                     className="p-0.5 text-slate-400 hover:text-white transition-colors cursor-pointer"
                   >
-                    <ChevronRight className="w-4 h-4" />
+                    <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </button>
                 </div>
               )}
             </div>
 
             {/* Right: Four Secret-Code Pixel Blocks */}
-            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-950 border-2 border-slate-800 px-2.5 py-1">
-              <span className="text-[9px] font-display text-slate-400 uppercase mr-0.5 hidden xs:inline">
+            <div className="flex items-center gap-1.5 bg-slate-950 border-2 border-slate-800 px-2 py-0.5 sm:px-2.5 sm:py-1">
+              <span className="text-[9px] font-display text-slate-400 uppercase mr-0.5 hidden sm:inline">
                 SECRET
               </span>
               {[0, 1, 2, 3].map((slotIdx) => {
@@ -462,7 +457,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                           }
                         : undefined
                     }
-                    className={`h-6 w-6 sm:h-7 sm:w-7 rounded-none flex items-center justify-center font-mono-tabular text-xs font-extrabold ${
+                    className={`h-5 w-5 sm:h-7 sm:w-7 rounded-none flex items-center justify-center font-mono-tabular text-[11px] sm:text-xs font-extrabold ${
                       spec
                         ? 'border-2 border-black'
                         : 'bg-slate-900 border-2 border-slate-800 text-amber-400/80 led-socket-unlit'
@@ -481,31 +476,31 @@ export const Console3D: React.FC<Console3DProps> = ({
 
           {/* LIVE 2-DEVICE MULTIPLAYER OPPONENT PROGRESS STRIP */}
           {isMultiplayerMode && (
-            <div className="mb-1 px-2.5 py-1 rounded-none bg-slate-950 border-2 border-orange-500/60 flex items-center justify-between text-[10px] sm:text-[11px] font-mono-tabular">
+            <div className="mb-1 px-2 py-0.5 sm:py-1 rounded-none bg-slate-950 border-2 border-orange-500/60 flex items-center justify-between text-[10px] sm:text-[11px] font-mono-tabular">
               {multiplayerRoom ? (
                 opponent ? (
                   <>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-orange-400 font-bold">
+                    <div className="flex items-center gap-1 min-w-0 truncate">
+                      <span className="text-orange-400 font-bold truncate">
                         VS {opponent.name.toUpperCase()}
                       </span>
                       <span className="text-slate-500">·</span>
-                      <span className="text-slate-200">
+                      <span className="text-slate-200 whitespace-nowrap">
                         ROW {opponent.currentRow}/
                         {multiplayerRoom.targetStepsToBeat || TOTAL_GUESS_ROWS}
                       </span>
                       {multiplayerRoom.targetStepsToBeat !== null && (
-                        <span className="text-amber-300 font-bold">
-                          (GOAL: ≤{multiplayerRoom.targetStepsToBeat})
+                        <span className="text-amber-300 font-bold whitespace-nowrap">
+                          (≤{multiplayerRoom.targetStepsToBeat})
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0 ml-1">
                       {opponent.rowHistory.length > 0 ? (
                         opponent.rowHistory[opponent.rowHistory.length - 1].map((fb, i) => (
                           <span
                             key={i}
-                            className={`inline-block w-2.5 h-2.5 rounded-none border border-black ${
+                            className={`inline-block w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-none border border-black ${
                               fb === 'EXACT'
                                 ? 'bg-emerald-400'
                                 : fb === 'MISPLACED'
@@ -521,13 +516,13 @@ export const Console3D: React.FC<Console3DProps> = ({
                   </>
                 ) : (
                   <div className="flex items-center justify-between w-full">
-                    <span className="text-amber-300">
-                      WAITING FOR 2ND DEVICE (CODE: {multiplayerRoom.code})
+                    <span className="text-amber-300 truncate">
+                      WAITING FOR FRIEND (CODE: {multiplayerRoom.code})
                     </span>
                     <button
                       type="button"
                       onClick={onOpenMultiplayer}
-                      className="text-orange-400 underline font-bold ml-2 cursor-pointer"
+                      className="text-orange-400 underline font-bold ml-2 cursor-pointer shrink-0"
                     >
                       SHARE
                     </button>
@@ -548,8 +543,8 @@ export const Console3D: React.FC<Console3DProps> = ({
             </div>
           )}
 
-          {/* TEN GUESSING ROWS MATRIX (Crisp Square Pixel Blocks, Moderately Larger) */}
-          <div className="flex flex-col gap-1 my-0.5">
+          {/* TEN GUESSING ROWS MATRIX (Crisp Square Pixel Blocks) */}
+          <div className="flex flex-col gap-0.5 sm:gap-1 my-0.5">
             {guesses.map((row, rowIdx) => {
               const isCurrentRow =
                 gameStatus === 'PLAYING' &&
@@ -565,9 +560,9 @@ export const Console3D: React.FC<Console3DProps> = ({
               return (
                 <div
                   key={rowIdx}
-                  className={`flex items-center justify-between px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-none border-2 transition-all duration-150 ${
+                  className={`flex items-center justify-between px-2 py-0.5 sm:px-3 sm:py-1 rounded-none border-2 transition-all duration-150 ${
                     isCurrentRow
-                      ? 'bg-slate-900 border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.2)]'
+                      ? 'bg-slate-900 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.2)]'
                       : isPastRow
                       ? 'bg-slate-950/80 border-slate-800'
                       : isLockedByOpponentSteps
@@ -576,9 +571,9 @@ export const Console3D: React.FC<Console3DProps> = ({
                   }`}
                 >
                   {/* Attempt Index Number (01 - 10) */}
-                  <div className="w-7 flex items-center">
+                  <div className="w-6 sm:w-7 flex items-center">
                     <span
-                      className={`font-mono-tabular text-xs font-extrabold ${
+                      className={`font-mono-tabular text-[11px] sm:text-xs font-extrabold ${
                         isCurrentRow
                           ? 'text-amber-300'
                           : isPastRow
@@ -591,7 +586,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                   </div>
 
                   {/* 4 Secret-Code Guessing Square Pixel Blocks */}
-                  <div className="flex items-center gap-2.5 sm:gap-3.5">
+                  <div className="flex items-center gap-2 sm:gap-3.5">
                     {row.pegs.map((pegColorId, slotIdx) => {
                       const spec = pegColorId !== null ? CONSOLE_COLORS[pegColorId] : null;
                       const isActiveSlot = isCurrentRow && slotIdx === activeSlotIndex;
@@ -614,7 +609,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                                 }
                               : undefined
                           }
-                          className={`relative h-6 w-6 sm:h-7 sm:w-7 rounded-none flex items-center justify-center transition-all duration-100 ${
+                          className={`relative h-5.5 w-5.5 sm:h-7 sm:w-7 rounded-none flex items-center justify-center transition-all duration-100 ${
                             spec
                               ? 'border-2 border-black'
                               : 'bg-slate-950 led-socket-unlit border-2 border-slate-800'
@@ -631,13 +626,13 @@ export const Console3D: React.FC<Console3DProps> = ({
                           {spec && (
                             <span
                               style={{ color: spec.textContrast }}
-                              className="font-mono-tabular text-xs font-extrabold leading-none"
+                              className="font-mono-tabular text-[11px] sm:text-xs font-extrabold leading-none"
                             >
                               {spec.shortKey}
                             </span>
                           )}
                           {!spec && isActiveSlot && (
-                            <span className="w-2 h-2 rounded-none bg-amber-300" />
+                            <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-none bg-amber-300" />
                           )}
                         </button>
                       );
@@ -648,8 +643,8 @@ export const Console3D: React.FC<Console3DProps> = ({
                   <div
                     className={`flex items-center ${
                       hintMode === 'DIRECT'
-                        ? 'gap-1.5 sm:gap-2 px-1'
-                        : 'grid grid-cols-2 gap-1 px-2'
+                        ? 'gap-1 sm:gap-2 px-1'
+                        : 'grid grid-cols-2 gap-1 px-1.5 sm:px-2'
                     }`}
                   >
                     {row.feedback.map((fb, fbIdx) =>
@@ -662,17 +657,17 @@ export const Console3D: React.FC<Console3DProps> = ({
           </div>
 
           {/* Bottom Screen Status Bar */}
-          <div className="mt-1 pt-1.5 border-t-2 border-slate-800 flex items-center justify-between text-[10px] sm:text-[11px] font-mono-tabular">
+          <div className="mt-1 pt-1 border-t-2 border-slate-800 flex items-center justify-between text-[10px] sm:text-[11px] font-mono-tabular">
             {isWaitingForOpponentFairChance ? (
               <div className="flex items-center justify-between w-full text-amber-300 font-bold">
-                <span>
+                <span className="truncate mr-1">
                   SOLVED IN {localMpPlayer?.solveSteps} STEPS! WAITING FOR{' '}
                   {opponent?.name.toUpperCase() || 'PLAYER 2'}...
                 </span>
                 <button
                   type="button"
                   onClick={onOpenMultiplayer}
-                  className="px-2 py-0.5 bg-amber-400 text-slate-950 font-display font-bold cursor-pointer"
+                  className="px-2 py-0.5 bg-amber-400 text-slate-950 font-display font-bold cursor-pointer shrink-0"
                 >
                   STATUS
                 </button>
@@ -692,8 +687,8 @@ export const Console3D: React.FC<Console3DProps> = ({
               </>
             ) : gameStatus === 'VICTORY' ? (
               <div className="flex items-center justify-between w-full">
-                <span className="text-emerald-400 font-bold flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5" />
+                <span className="text-emerald-400 font-bold flex items-center gap-1 truncate mr-1">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   {isMultiplayerMode && multiplayerRoom
                     ? multiplayerRoom.winnerId === localPlayerId
                       ? 'YOU WON THE DUEL!'
@@ -703,15 +698,15 @@ export const Console3D: React.FC<Console3DProps> = ({
                 <button
                   type="button"
                   onClick={onRestartOrNext}
-                  className="px-2.5 py-0.5 rounded-none border border-black bg-emerald-400 text-slate-950 font-display font-bold hover:bg-emerald-300 cursor-pointer"
+                  className="px-2.5 py-0.5 rounded-none border border-black bg-emerald-400 text-slate-950 font-display font-bold hover:bg-emerald-300 cursor-pointer shrink-0"
                 >
                   {gameMode === 'SOLO_CAMPAIGN' ? 'NEXT LVL' : 'NEXT'}
                 </button>
               </div>
             ) : (
               <div className="flex items-center justify-between w-full">
-                <span className="text-red-400 font-bold flex items-center gap-1">
-                  <ShieldAlert className="w-3.5 h-3.5" />
+                <span className="text-red-400 font-bold flex items-center gap-1 truncate mr-1">
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                   {isMultiplayerMode &&
                   multiplayerRoom &&
                   multiplayerRoom.winnerId &&
@@ -725,7 +720,7 @@ export const Console3D: React.FC<Console3DProps> = ({
                 <button
                   type="button"
                   onClick={onRestartOrNext}
-                  className="px-2.5 py-0.5 rounded-none border border-black bg-red-500 text-white font-display font-bold hover:bg-red-400 cursor-pointer"
+                  className="px-2.5 py-0.5 rounded-none border border-black bg-red-500 text-white font-display font-bold hover:bg-red-400 cursor-pointer shrink-0"
                 >
                   RETRY
                 </button>
@@ -735,10 +730,10 @@ export const Console3D: React.FC<Console3DProps> = ({
         </div>
 
         {/* C. PHYSICAL 3D PIXELATED SQUARE COLOUR BUTTONS & TACTILE HARDWARE CONTROLS */}
-        <div className="mt-2 sm:mt-2.5 flex flex-col gap-2">
+        <div className="mt-1.5 sm:mt-2.5 flex flex-col gap-1.5 sm:gap-2">
           {/* 7 Square Pixel-Block 3D Colour Buttons */}
-          <div className="bg-black/15 rounded-none p-2 border-2 border-black/25">
-            <div className="grid grid-cols-7 gap-1.5 sm:gap-2 justify-items-center">
+          <div className="bg-black/15 rounded-none p-1.5 sm:p-2 border-2 border-black/25">
+            <div className="grid grid-cols-7 gap-1 sm:gap-2 justify-items-center">
               {CONSOLE_COLORS.map((color) => {
                 const isPressed = pressedColorId === color.id;
                 return (
@@ -752,9 +747,9 @@ export const Console3D: React.FC<Console3DProps> = ({
                       transform: isPressed ? 'translateY(3px)' : 'translateY(0px)',
                       boxShadow: isPressed
                         ? `0 1px 0 ${color.sideColor}, inset 2px 2px 0 ${color.highlightHex}`
-                        : `0 5px 0 ${color.sideColor}, 0 7px 0 #000000, inset 3px 3px 0 ${color.highlightHex}`,
+                        : `0 4px 0 ${color.sideColor}, 0 6px 0 #000000, inset 2px 2px 0 ${color.highlightHex}`,
                     }}
-                    className="relative h-11 w-full sm:h-12 rounded-none border-2 border-black flex items-center justify-center transition-all duration-75 cursor-pointer select-none"
+                    className="relative h-10 sm:h-12 w-full rounded-none border-2 border-black flex items-center justify-center transition-all duration-75 cursor-pointer select-none"
                   >
                     <span
                       style={{ color: color.textContrast }}
@@ -771,7 +766,7 @@ export const Console3D: React.FC<Console3DProps> = ({
           {/* Bottom Physical Action Deck: Slot Rocker, Clear, Logical Hint, and Submit Enter Trigger */}
           <div className="grid grid-cols-12 gap-1.5 sm:gap-2 items-center pt-0.5">
             {/* Slot Left / Right & Clear Square Block Buttons (5 cols) */}
-            <div className="col-span-5 grid grid-cols-3 gap-1.5">
+            <div className="col-span-5 grid grid-cols-3 gap-1 sm:gap-1.5">
               <button
                 type="button"
                 onClick={() => triggerControlPress('LEFT', () => onMoveSlot(-1))}
@@ -784,12 +779,12 @@ export const Console3D: React.FC<Console3DProps> = ({
                     pressedControl === 'LEFT' ? 'translateY(2px)' : 'translateY(0px)',
                   boxShadow:
                     pressedControl === 'LEFT'
-                      ? `0 1px 0 #000000`
-                      : `0 4px 0 #000000`,
+                      ? '0 1px 0 #000000'
+                      : '0 4px 0 #000000',
                 }}
-                className="h-11 rounded-none border-2 border-black flex items-center justify-center transition-all duration-75 cursor-pointer"
+                className="h-10 sm:h-11 rounded-none border-2 border-black flex items-center justify-center transition-all duration-75 cursor-pointer"
               >
-                <ChevronLeft className="w-5 h-5" />
+                <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
 
               <button
@@ -804,12 +799,12 @@ export const Console3D: React.FC<Console3DProps> = ({
                     pressedControl === 'RIGHT' ? 'translateY(2px)' : 'translateY(0px)',
                   boxShadow:
                     pressedControl === 'RIGHT'
-                      ? `0 1px 0 #000000`
-                      : `0 4px 0 #000000`,
+                      ? '0 1px 0 #000000'
+                      : '0 4px 0 #000000',
                 }}
-                className="h-11 rounded-none border-2 border-black flex items-center justify-center transition-all duration-75 cursor-pointer"
+                className="h-10 sm:h-11 rounded-none border-2 border-black flex items-center justify-center transition-all duration-75 cursor-pointer"
               >
-                <ChevronRight className="w-5 h-5" />
+                <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
 
               <button
@@ -824,10 +819,10 @@ export const Console3D: React.FC<Console3DProps> = ({
                     pressedControl === 'CLEAR' ? 'translateY(2px)' : 'translateY(0px)',
                   boxShadow:
                     pressedControl === 'CLEAR'
-                      ? `0 1px 0 #000000`
-                      : `0 4px 0 #000000`,
+                      ? '0 1px 0 #000000'
+                      : '0 4px 0 #000000',
                 }}
-                className="h-11 rounded-none border-2 border-black flex items-center justify-center transition-all duration-75 cursor-pointer"
+                className="h-10 sm:h-11 rounded-none border-2 border-black flex items-center justify-center transition-all duration-75 cursor-pointer"
               >
                 <Delete className="w-4 h-4" />
               </button>
@@ -854,10 +849,10 @@ export const Console3D: React.FC<Console3DProps> = ({
                     pressedControl === 'HINT' ? 'translateY(2px)' : 'translateY(0px)',
                   boxShadow:
                     pressedControl === 'HINT'
-                      ? `0 1px 0 #000000`
-                      : `0 4px 0 #000000`,
+                      ? '0 1px 0 #000000'
+                      : '0 4px 0 #000000',
                 }}
-                className={`w-full h-11 rounded-none border-2 border-black flex items-center justify-center gap-1 font-display text-xs font-bold tracking-tight transition-all duration-75 whitespace-nowrap shrink-0 ${
+                className={`w-full h-10 sm:h-11 rounded-none border-2 border-black flex items-center justify-center gap-1 font-display text-[11px] sm:text-xs font-bold tracking-tight transition-all duration-75 whitespace-nowrap shrink-0 ${
                   isMultiplayerMode
                     ? 'opacity-45 cursor-not-allowed'
                     : 'cursor-pointer'
@@ -866,11 +861,11 @@ export const Console3D: React.FC<Console3DProps> = ({
                 {isMultiplayerMode ? (
                   <>
                     <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span>LOCKED</span>
+                    <span>LOCK</span>
                   </>
                 ) : (
                   <>
-                    <Lightbulb className="w-4 h-4 text-amber-400 shrink-0" />
+                    <Lightbulb className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
                     <span>HINT</span>
                   </>
                 )}
@@ -894,10 +889,10 @@ export const Console3D: React.FC<Console3DProps> = ({
                         : 'translateY(0px)',
                     boxShadow:
                       pressedControl === 'SUBMIT'
-                        ? `0 1px 0 #000000`
-                        : `0 4px 0 #000000`,
+                        ? '0 1px 0 #000000'
+                        : '0 4px 0 #000000',
                   }}
-                  className={`w-full h-11 rounded-none border-2 border-black flex items-center justify-center gap-1.5 font-display text-xs sm:text-sm font-extrabold tracking-wide transition-all duration-75 whitespace-nowrap shrink-0 ${
+                  className={`w-full h-10 sm:h-11 rounded-none border-2 border-black flex items-center justify-center gap-1 font-display text-xs sm:text-sm font-extrabold tracking-wide transition-all duration-75 whitespace-nowrap shrink-0 ${
                     !isRowComplete ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
                   }`}
                 >
@@ -911,11 +906,11 @@ export const Console3D: React.FC<Console3DProps> = ({
                   style={{
                     background: theme.accentButtonGradient,
                     color: theme.accentText,
-                    boxShadow: `0 4px 0 #000000`,
+                    boxShadow: '0 4px 0 #000000',
                   }}
-                  className="w-full h-11 rounded-none border-2 border-black flex items-center justify-center gap-1 font-display text-xs sm:text-sm font-extrabold tracking-wide transition-all duration-75 cursor-pointer whitespace-nowrap shrink-0"
+                  className="w-full h-10 sm:h-11 rounded-none border-2 border-black flex items-center justify-center gap-1 font-display text-xs sm:text-sm font-extrabold tracking-wide transition-all duration-75 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <RotateCcw className="w-4 h-4 stroke-[2.5] shrink-0" />
+                  <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5] shrink-0" />
                   <span>
                     {isWaitingForOpponentFairChance
                       ? 'DUEL'
